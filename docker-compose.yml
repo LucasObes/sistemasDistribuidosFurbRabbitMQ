@@ -1,0 +1,17 @@
+services:
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+
+    container_name: projeto-frontend
+
+    ports:
+      - "8080:80"
+
+    volumes:
+      - ./frontend:/var/www/html
+      - frontend_vendor:/var/www/html/vendor
+
+volumes:
+  frontend_vendor:
