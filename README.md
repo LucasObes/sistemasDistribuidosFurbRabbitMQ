@@ -1,73 +1,70 @@
-# sistemasDistribuidosFurbRabbitMQ
+# Sistema de Matrícula Acadêmica com RabbitMQ
 
-Trabalho prático de Sistemas Distribuídos (FURB): sistema de matrícula acadêmica com comunicação assíncrona via RabbitMQ.
+Portal PHP em Yii2 para o trabalho de Sistemas Distribuídos da FURB. O aluno monta
+sua grade, recebe um protocolo e acompanha o resultado publicado pelo serviço
+acadêmico. A comunicação entre serviços utiliza RabbitMQ.
 
-- **Portal de Matrícula** (PHP / Yii2): publica `matricula.solicitada`
-- **Serviço Acadêmico** (C#): consome as solicitações e publica `matricula.efetivada` / `matricula.rejeitada`
-- **Serviço de Notificação** (Java): consome os resultados e avisa o aluno
+## Documentação
 
-## Configuração
+- [Pré-requisitos e primeira execução](docs/pre-requisitos.md): Docker, `.env`, portas,
+  inicialização, Windows/WSL e configuração do editor.
+- [Testes e diagnóstico](docs/testes.md): verificações automáticas, portal, mensagens,
+  simulador acadêmico e resultados esperados.
+- [Integração RabbitMQ, C# e Java](docs/integracao-rabbitmq.md): usuários, permissões,
+  filas, exchanges, contratos JSON, confirmações e retentativas.
+- [Desenvolvimento e organização](docs/desenvolvimento.md): serviços, injeção de
+  dependência, views, padrões de código e persistência.
 
-As senhas ficam no arquivo `.env`, que não vai para o Git. Crie o seu a partir do modelo e preencha as senhas:
+## Executar
 
-```bash
-cp .env.example .env
+Configure o `.env` seguindo os [pré-requisitos](docs/pre-requisitos.md) antes de
+iniciar. Execute na raiz, onde está `docker-compose.yml`:
+
+```powershell
+docker compose up -d --build
+docker compose ps
 ```
 
-Sem o `.env` preenchido o `docker compose` não sobe e avisa qual variável está faltando.
+O frontend instala as dependências pelo Composer dentro do Docker na primeira
+inicialização. Aguarde `frontend` e `rabbitmq` ficarem saudáveis e `portal-results`
+estar em execução.
 
-## RabbitMQ
+- Portal: [localhost:8080](http://localhost:8080).
+- Administração RabbitMQ: [localhost:15672](http://localhost:15672).
+- Aluno de demonstração: `2021000123` / senha padrão `matricula123`.
+- Administração do broker: usuário `admin`, senha `RABBITMQ_ADMIN_PASSWORD` do `.env`.
 
-```bash
-docker compose up -d rabbitmq
+## Fluxo implementado
+
+1. Login de demonstração, sessão e proteção CSRF.
+2. Escolha de disciplinas, busca, filtros, resumo de créditos e validação no servidor.
+3. Reserva persistente de protocolo e chave de idempotência em SQLite.
+4. Publicação de JSON em `matricula.eventos`, com routing key `matricula.solicitada`,
+   mensagem persistente, publisher confirm e verificação de retorno obrigatório.
+5. Acompanhamento por protocolo. Em falhas de publicação, a mesma solicitação pode
+   ser reenviada, preservando protocolo, conteúdo e timestamp.
+6. O consumidor `portal-results` recebe os eventos acadêmicos e grava o resultado
+   antes de confirmar a mensagem. A atualização é idempotente.
+
+O Compose atual executa o portal, seu consumidor de resultados e o RabbitMQ.
+Os serviços acadêmico C# e de notificação Java não estão implementados neste
+repositório nem são iniciados por esse Compose. Sem o C# ou o simulador explícito
+de testes, a solicitação permanece em processamento. Sem o Java, as notificações
+ficam na fila, mas o portal pode apresentar o resultado normalmente.
+
+Login, aluno, catálogo, horários e vagas são dados locais de demonstração. As vagas
+são estimativas; o portal não aprova matrículas, aplica regras acadêmicas ou envia
+e-mails. Essas responsabilidades pertencem aos serviços externos.
+
+## Verificar e encerrar
+
+```powershell
+docker compose exec frontend composer cs
+docker compose exec frontend composer test
+docker compose exec frontend php tests/permissions.php
+docker compose down
 ```
 
-Ao subir, o broker cria sozinho o vhost, os usuários, as permissões, as exchanges, as filas e a policy de tentativas (`rabbitmq/definitions.json`). As senhas dos usuários vêm do `.env`.
-
-Tela de administração: <http://localhost:15672> (usuário `admin`, senha `RABBITMQ_ADMIN_PASSWORD` do `.env`).
-
-### Conexão
-
-- **Host:** `rabbitmq` dentro do Docker Compose, `localhost` fora dele
-- **Porta:** `5672`
-- **Vhost:** `matricula` (o vhost padrão `/` não existe)
-
-| Serviço | Usuário | Senha (`.env`) | Publica | Consome |
-|---|---|---|---|---|
-| Portal | `portal` | `RABBITMQ_PORTAL_PASSWORD` | `matricula.solicitada` | — |
-| Acadêmico | `academico` | `RABBITMQ_ACADEMICO_PASSWORD` | `matricula.efetivada`, `matricula.rejeitada` | `matricula.solicitacoes` |
-| Notificação | `notificacao` | `RABBITMQ_NOTIFICACAO_PASSWORD` | — | `matricula.notificacoes` |
-
-Todas as publicações vão para a exchange `matricula.eventos`. Qualquer ação fora da tabela é recusada pelo broker (`403 ACCESS_REFUSED`). O usuário `guest` não existe.
-
-Nos serviços, leia os dados de conexão de variáveis de ambiente (`RABBITMQ_HOST`, `RABBITMQ_PORT`, `RABBITMQ_VHOST`, `RABBITMQ_USER`, `RABBITMQ_PASSWORD`) em vez de deixar no código.
-
-### Regras para o código
-
-1. Não declarar exchanges nem filas no código: elas já são criadas pelo broker e os usuários não têm permissão para isso.
-2. Publicar com publisher confirms, `delivery_mode = 2`, `content_type = application/json` e o protocolo em `message_id`.
-3. Consumir com ack manual e prefetch; dar `ack` só depois de processar.
-4. Em caso de erro, usar `basic.reject` (nunca `basic.nack`):
-   - erro transitório: `requeue = true`, o broker tenta de novo após 5, 10 e 15 s;
-   - erro permanente: `requeue = false`, vai direto para a `matricula.dlq`.
-
-   No RabbitMQ 4.3 o `nack` não conta como tentativa, então a mensagem nunca chegaria na DLQ.
-
-### Topologia
-
-| Exchange | Routing key | Fila |
-|---|---|---|
-| `matricula.eventos` (topic) | `matricula.solicitada` | `matricula.solicitacoes` |
-| `matricula.eventos` (topic) | `matricula.efetivada` | `matricula.notificacoes` |
-| `matricula.eventos` (topic) | `matricula.rejeitada` | `matricula.notificacoes` |
-| `matricula.dlx` (fanout) | — | `matricula.dlq` |
-
-As filas são quorum queues. A policy `tentativas-matricula` aplica nas duas primeiras filas o limite de 3 novas tentativas, a espera entre elas e o envio para a `matricula.dlx`.
-
-### Comandos
-
-- `docker compose logs -f rabbitmq`: acompanha o log
-- `docker compose stop rabbitmq`: para o broker sem perder as mensagens
-- `docker compose down -v`: apaga tudo; na próxima subida a topologia é recriada do zero (usar depois de alterar o `definitions.json`)
-
-Trocou uma senha no `.env`? Basta rodar `docker compose up -d rabbitmq` de novo.
+`down` preserva os volumes. `down -v` remove dependências, protocolos e mensagens
+armazenados nos volumes deste projeto. Veja o [roteiro completo de testes](docs/testes.md)
+para conferir o fluxo real de mensagens.

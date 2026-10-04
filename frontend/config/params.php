@@ -1,7 +1,3 @@
 <?php
 
-return [
-    'adminEmail' => 'admin@example.com',
-    'senderEmail' => 'noreply@example.com',
-    'senderName' => 'Example.com mailer',
-];
+return ['semestre' => getenv('APP_SEMESTER') ?: '2026/2'];

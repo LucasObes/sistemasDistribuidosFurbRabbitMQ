@@ -1,118 +1,77 @@
 <?php
 
-/** @var yii\web\View $this */
-/** @var yii\bootstrap5\ActiveForm $form */
+use yii\helpers\Html;
+use yii\web\View;
 
-/** @var app\models\LoginForm $model */
+/**
+ * @var View $this
+ * @var string|null $error
+ */
 
-use yii\bootstrap5\ActiveForm;
-use yii\bootstrap5\Html;
-
-$this->title = 'Login to your account';
-$this->params['breadcrumbs'][] = $this->title;
-$this->params['meta_description'] = 'Log in to access your Yii2 application account.';
-$this->params['meta_keywords'] = 'yii, yii2, login, sign in, authentication';
-$htmlIcon = <<<HTML
-{label}<div class="input-group"><span class="input-group-text" aria-hidden="true">%s</span>{input}</div>{error}{hint}
-HTML;
-$labelOptions = ['class' => 'form-label fw-semibold small'];
+$this->title = 'Entrar';
+$matricula = Yii::$app->request->post('matricula');
+$matriculaValue = is_string($matricula) ? $matricula : '';
 ?>
-<div class="site-login d-flex align-items-center justify-content-center py-5">
-    <div class="card border-0 overflow-hidden login-split-card">
-        <div class="row g-0">
-
-            <!-- Brand panel -->
-            <div class="col-md-5 d-none d-md-flex login-brand-panel text-white">
-                <div class="d-flex flex-column justify-content-between p-4 p-lg-5 w-100">
-                    <div>
-                        <?= Html::img(
-                            Yii::getAlias('@web/images/yii3_full_white_for_dark.svg'),
-                            [
-                                'alt' => 'Yii Framework',
-                                'class' => 'mb-4',
-                                'height' => 40,
-                            ],
-                        ) ?>
-                    </div>
-                    <div>
-                        <h2 class="fw-bold mb-3 login-brand-title">
-                            Welcome<br>Back
-                        </h2>
-                        <p class="opacity-75 mb-0 login-brand-text">
-                            Log in to access your Yii2 application and manage your account.
-                        </p>
-                    </div>
-                </div>
+<div class="login-page">
+    <section class="login-story">
+        <a class="brand" href="/">
+            <span class="brand-mark">M</span>
+            <span>campus<span class="brand-sub">PORTAL ACADÊMICO</span></span>
+        </a>
+        <div class="login-story-content">
+            <span class="eyebrow light">UM NOVO SEMESTRE COMEÇA AQUI</span>
+            <h1>Seu próximo passo.<br>Seu futuro.</h1>
+            <p>Escolha suas disciplinas e acompanhe sua matrícula em um só lugar.</p>
+            <div class="login-graphic" aria-hidden="true">
+                <span>2026</span>
+                <div class="graphic-line"></div>
+                <strong>Conhecimento<br>em movimento.</strong>
             </div>
-
-            <!-- Form panel -->
-            <div class="col-md-7">
-                <div class="p-4 p-lg-5">
-                    <div class="text-center mb-4">
-                        <!-- Mobile-only logo -->
-                        <div class="d-md-none mb-3">
-                            <?= Html::img(
-                                Yii::getAlias('@web/images/yii3_full_black_for_light.svg'),
-                                [
-                                    'alt' => 'Yii Framework',
-                                    'class' => 'login-mobile-logo',
-                                    'height' => 36,
-                                ],
-                            ) ?>
-                        </div>
-                        <h1 class="h3 fw-bold mb-1"><?= Html::encode($this->title) ?></h1>
-                        <p class="text-body-secondary small">Enter your credentials to continue</p>
-                    </div>
-
-                    <?php $form = ActiveForm::begin(['id' => 'login-form']); ?>
-
-                    <div class="mb-3">
-                        <?= $form->field($model, 'username', [
-                            'options' => ['class' => 'mb-0'],
-                            'template' => sprintf($htmlIcon, '&#128100;'),
-                            'inputOptions' => [
-                                'class' => 'form-control',
-                                'placeholder' => 'username',
-                                'autofocus' => true,
-                            ],
-                        ])->textInput()->label('Your Username', $labelOptions) ?>
-                    </div>
-
-                    <div class="mb-3">
-                        <?= $form->field($model, 'password', [
-                            'options' => ['class' => 'mb-0'],
-                            'template' => sprintf($htmlIcon, '&#128274;'),
-                            'inputOptions' => [
-                                'class' => 'form-control',
-                                'placeholder' => 'Password',
-                            ],
-                        ])->passwordInput()->label('Your Password', $labelOptions) ?>
-                    </div>
-
-                    <div class="mb-4">
-                        <?= $form->field($model, 'rememberMe')->checkbox() ?>
-                    </div>
-
-                    <div class="d-grid">
-                        <?= Html::submitButton(
-                            'Login',
-                            [
-                                'class' => 'btn login-btn btn-lg rounded-3 text-white',
-                                'name' => 'login-button',
-                            ],
-                        ) ?>
-                    </div>
-
-                    <?php ActiveForm::end(); ?>
-
-                    <div class="text-body-secondary text-center mt-3 small">
-                        You may login with <strong>admin/admin</strong> or <strong>demo/demo</strong>.<br>
-                        To modify the username/password, check <code>app\models\User::$users</code>.
-                    </div>
-
-                </div>
-            </div>
-
         </div>
-    </div>
+        <small>Projeto acadêmico · Sistemas Distribuídos · FURB</small>
+    </section>
+    <section class="login-form-panel">
+        <div class="login-form-content">
+            <span class="eyebrow">PORTAL DE MATRÍCULA</span>
+            <h2>Bem-vindo de volta.</h2>
+            <p class="muted">
+                Entre para montar sua grade do semestre <?= Html::encode(Yii::$app->params['semestre']) ?>.
+            </p>
+
+            <?php if ($error) : ?>
+                <div class="flash error" role="alert"><?= Html::encode($error) ?></div>
+            <?php endif; ?>
+            <?= Html::beginForm(['site/login'], 'post', ['class' => 'login-form']) ?>
+                <label for="matricula">Número de matrícula</label>
+                <input
+                    id="matricula"
+                    name="matricula"
+                    inputmode="numeric"
+                    autocomplete="username"
+                    value="<?= Html::encode($matriculaValue) ?>"
+                    placeholder="Informe sua matrícula"
+                    required
+                    maxlength="20"
+                >
+                <label for="password">Senha</label>
+                <input
+                    id="password"
+                    name="password"
+                    type="password"
+                    autocomplete="current-password"
+                    placeholder="Informe sua senha"
+                    required
+                    maxlength="128"
+                >
+                <button class="button primary" type="submit">
+                    Entrar no portal <span aria-hidden="true">→</span>
+                </button>
+            <?= Html::endForm() ?>
+            <div class="demo-info">
+                <strong>Acesso de demonstração</strong>
+                <p>Matrícula: <code>2021000123</code><br>Senha padrão: <code>matricula123</code></p>
+                <small>Aluno e disciplinas são dados de exemplo.</small>
+            </div>
+        </div>
+    </section>
 </div>

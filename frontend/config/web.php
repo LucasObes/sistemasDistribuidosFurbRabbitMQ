@@ -1,79 +1,61 @@
 <?php
 
-$params = require __DIR__ . '/params.php';
-$db = require __DIR__ . '/db.php';
+use app\bootstrap\InjecaoDependenciaBootstrap;
+use app\models\User;
+use yii\log\FileTarget;
 
-$config = [
-    'id' => 'basic',
+$key = getenv('APP_COOKIE_KEY') ?: trim((string) @file_get_contents(__DIR__ . '/../runtime/cookie.key'));
+
+if ($key === '') {
+    throw new RuntimeException('Inicie o portal pelo Docker para gerar a chave de cookies.');
+}
+
+return [
+    'id' => 'portal-matricula',
+    'name' => 'Portal de Matrícula',
     'basePath' => dirname(__DIR__),
-    'bootstrap' => ['log'],
-    'container' => [
-        'singletons' => [
-            \yii\mail\MailerInterface::class => [
-                'class' => \yii\symfonymailer\Mailer::class,
-                // send all mails to a file by default.
-                'useFileTransport' => true,
-                'viewPath' => '@app/mail',
-            ],
-        ],
-    ],
-    'aliases' => [
-        '@bower' => '@vendor/bower-asset',
-        '@npm'   => '@vendor/npm-asset',
-    ],
+    'language' => 'pt-BR',
+    'timeZone' => 'America/Sao_Paulo',
+    'bootstrap' => [InjecaoDependenciaBootstrap::class, 'log'],
     'components' => [
-        'request' => [
-            // !!! insert a secret key in the following (if it is empty) - this is required by cookie validation
-            'cookieValidationKey' => 'XSkZBPjiTH-L73mKovTOPOpkX_-JSc5P',
-        ],
-        'cache' => [
-            'class' => \yii\caching\FileCache::class,
-        ],
+        'request' => ['cookieValidationKey' => $key],
         'user' => [
-            'identityClass' => \app\models\User::class,
-            'enableAutoLogin' => true,
+            'identityClass' => User::class,
+            'enableAutoLogin' => false,
+            'loginUrl' => ['site/login']
         ],
-        'errorHandler' => [
-            'errorAction' => 'site/error',
+        'session' => [
+            'timeout' => 3600,
+            'cookieParams' => [
+                'httpOnly' => true,
+                'sameSite' => 'Lax'
+            ]
         ],
-        'mailer' => \yii\mail\MailerInterface::class,
+        'errorHandler' => ['errorAction' => 'site/error'],
         'log' => [
-            'traceLevel' => YII_DEBUG ? 3 : 0,
             'targets' => [
                 [
-                    'class' => \yii\log\FileTarget::class,
-                    'levels' => ['error', 'warning'],
-                ],
-            ],
+                    'class' => FileTarget::class,
+                    'levels' => [
+                        'error',
+                        'warning'
+                    ]
+                ]
+            ]
         ],
-        'db' => $db,
-        /*
         'urlManager' => [
             'enablePrettyUrl' => true,
             'showScriptName' => false,
             'rules' => [
+                '' => 'site/index',
+                'entrar' => 'site/login',
+                'sair' => 'site/logout',
+                'solicitar' => 'site/submit',
+                'solicitacoes' => 'site/history',
+                'protocolo/<protocolo:[A-Z0-9-]+>' => 'site/protocol',
+                'health' => 'site/health',
             ],
         ],
-        */
     ],
-    'params' => $params,
+    'params' => require __DIR__ . '/params.php',
 ];
-
-if (YII_ENV_DEV) {
-    // configuration adjustments for 'dev' environment
-    $config['bootstrap'][] = 'debug';
-    $config['modules']['debug'] = [
-        'class' => \yii\debug\Module::class,
-        // uncomment the following to add your IP if you are not connecting from localhost.
-        //'allowedIPs' => ['127.0.0.1', '::1'],
-    ];
-
-    $config['bootstrap'][] = 'gii';
-    $config['modules']['gii'] = [
-        'class' => \yii\gii\Module::class,
-        // uncomment the following to add your IP if you are not connecting from localhost.
-        //'allowedIPs' => ['127.0.0.1', '::1'],
-    ];
-}
-
-return $config;

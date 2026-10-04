@@ -2,3 +2,8 @@
 # mesmo quando o repositório é clonado no Windows.
 rabbitmq/** text eol=lf
 docker-compose.yml text eol=lf
+frontend/docker/** text eol=lf
+frontend/Dockerfile text eol=lf
+frontend/yii text eol=lf
+frontend/**/*.php text eol=lf
+frontend/phpcs.xml text eol=lf
