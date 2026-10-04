@@ -1,0 +1,178 @@
+{
+  "vhosts": [
+    {
+      "name": "matricula"
+    }
+  ],
+  "users": [
+    {
+      "name": "admin",
+      "password": "${RABBITMQ_ADMIN_PASSWORD}",
+      "tags": [
+        "administrator"
+      ]
+    },
+    {
+      "name": "portal",
+      "password": "${RABBITMQ_PORTAL_PASSWORD}",
+      "tags": []
+    },
+    {
+      "name": "academico",
+      "password": "${RABBITMQ_ACADEMICO_PASSWORD}",
+      "tags": []
+    },
+    {
+      "name": "notificacao",
+      "password": "${RABBITMQ_NOTIFICACAO_PASSWORD}",
+      "tags": []
+    }
+  ],
+  "permissions": [
+    {
+      "user": "admin",
+      "vhost": "matricula",
+      "configure": ".*",
+      "write": ".*",
+      "read": ".*"
+    },
+    {
+      "user": "portal",
+      "vhost": "matricula",
+      "configure": "^$",
+      "write": "^matricula\\.eventos$",
+      "read": "^$"
+    },
+    {
+      "user": "academico",
+      "vhost": "matricula",
+      "configure": "^$",
+      "write": "^matricula\\.eventos$",
+      "read": "^matricula\\.solicitacoes$"
+    },
+    {
+      "user": "notificacao",
+      "vhost": "matricula",
+      "configure": "^$",
+      "write": "^$",
+      "read": "^matricula\\.notificacoes$"
+    }
+  ],
+  "exchanges": [
+    {
+      "name": "matricula.eventos",
+      "vhost": "matricula",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "matricula.dlx",
+      "vhost": "matricula",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    }
+  ],
+  "queues": [
+    {
+      "name": "matricula.solicitacoes",
+      "vhost": "matricula",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum"
+      }
+    },
+    {
+      "name": "matricula.notificacoes",
+      "vhost": "matricula",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum"
+      }
+    },
+    {
+      "name": "matricula.dlq",
+      "vhost": "matricula",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum"
+      }
+    }
+  ],
+  "bindings": [
+    {
+      "source": "matricula.eventos",
+      "vhost": "matricula",
+      "destination": "matricula.solicitacoes",
+      "destination_type": "queue",
+      "routing_key": "matricula.solicitada",
+      "arguments": {}
+    },
+    {
+      "source": "matricula.eventos",
+      "vhost": "matricula",
+      "destination": "matricula.notificacoes",
+      "destination_type": "queue",
+      "routing_key": "matricula.efetivada",
+      "arguments": {}
+    },
+    {
+      "source": "matricula.eventos",
+      "vhost": "matricula",
+      "destination": "matricula.notificacoes",
+      "destination_type": "queue",
+      "routing_key": "matricula.rejeitada",
+      "arguments": {}
+    },
+    {
+      "source": "matricula.dlx",
+      "vhost": "matricula",
+      "destination": "matricula.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    }
+  ],
+  "policies": [
+    {
+      "vhost": "matricula",
+      "name": "tentativas-matricula",
+      "pattern": "^matricula\\.(solicitacoes|notificacoes)$",
+      "apply-to": "quorum_queues",
+      "priority": 0,
+      "definition": {
+        "dead-letter-exchange": "matricula.dlx",
+        "delivery-limit": 3,
+        "delayed-retry-type": "failed",
+        "delayed-retry-min": 5000,
+        "delayed-retry-max": 30000
+      }
+    }
+  ],
+  "topic_permissions": [
+    {
+      "user": "portal",
+      "vhost": "matricula",
+      "exchange": "matricula.eventos",
+      "write": "^matricula\\.solicitada$",
+      "read": ".*"
+    },
+    {
+      "user": "academico",
+      "vhost": "matricula",
+      "exchange": "matricula.eventos",
+      "write": "^matricula\\.(efetivada|rejeitada)$",
+      "read": ".*"
+    }
+  ],
+  "parameters": [],
+  "global_parameters": []
+}

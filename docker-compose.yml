@@ -13,5 +13,40 @@ services:
       - ./frontend:/var/www/html
       - frontend_vendor:/var/www/html/vendor
 
+  rabbitmq:
+    image: rabbitmq:4.3-management
+
+    container_name: projeto-rabbitmq
+
+    # hostname fixo para os dados do volume não se perderem ao recriar o container
+    hostname: rabbit-matricula
+
+    entrypoint: ["sh", "/usr/local/bin/entrypoint-matricula.sh"]
+    command: ["rabbitmq-server"]
+
+    environment:
+      RABBITMQ_ADMIN_PASSWORD: ${RABBITMQ_ADMIN_PASSWORD:?defina no .env}
+      RABBITMQ_PORTAL_PASSWORD: ${RABBITMQ_PORTAL_PASSWORD:?defina no .env}
+      RABBITMQ_ACADEMICO_PASSWORD: ${RABBITMQ_ACADEMICO_PASSWORD:?defina no .env}
+      RABBITMQ_NOTIFICACAO_PASSWORD: ${RABBITMQ_NOTIFICACAO_PASSWORD:?defina no .env}
+
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+
+    volumes:
+      - ./rabbitmq/entrypoint.sh:/usr/local/bin/entrypoint-matricula.sh:ro
+      - ./rabbitmq/rabbitmq.conf:/etc/rabbitmq/conf.d/20-matricula.conf:ro
+      - ./rabbitmq/definitions.json:/etc/rabbitmq/definitions.json:ro
+      - rabbitmq_data:/var/lib/rabbitmq
+
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
+
 volumes:
   frontend_vendor:
+  rabbitmq_data:
