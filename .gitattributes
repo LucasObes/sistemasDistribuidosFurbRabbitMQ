@@ -1,0 +1,4 @@
+# Arquivos lidos dentro dos containers Linux precisam de quebra de linha LF,
+# mesmo quando o repositório é clonado no Windows.
+rabbitmq/** text eol=lf
+docker-compose.yml text eol=lf
