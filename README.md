@@ -71,3 +71,38 @@ As filas são quorum queues. A policy `tentativas-matricula` aplica nas duas pri
 - `docker compose down -v`: apaga tudo; na próxima subida a topologia é recriada do zero (usar depois de alterar o `definitions.json`)
 
 Trocou uma senha no `.env`? Basta rodar `docker compose up -d rabbitmq` de novo.
+
+## Serviço de Notificação (Java)
+
+Consome a fila `matricula.notificacoes` e envia ao aluno um e-mail com o resultado da matrícula.
+
+```bash
+docker compose up -d --build rabbitmq notificacao
+docker compose logs -f notificacao
+```
+
+### Envio de e-mail
+
+Cada um configura o próprio servidor SMTP no `.env` (`SMTP_HOST`, `SMTP_PORTA`, `SMTP_SEGURANCA`, `SMTP_USUARIO`, `SMTP_SENHA`, `SMTP_REMETENTE`). Com `SMTP_HOST` vazio, o e-mail não é enviado: o conteúdo só aparece no log.
+
+Destinatário: o campo `aluno.email` da mensagem, se o Serviço Acadêmico enviar; senão, o `EMAIL_DESTINATARIO_PADRAO` do `.env`.
+
+Ao iniciar, o serviço testa o login no SMTP. Usuário ou senha errados, ou falha na criptografia, impedem o serviço de subir (o container fica reiniciando: veja o log).
+
+Se o SMTP for de uma hospedagem compartilhada, o endereço do seu domínio (ex.: `smtp.suaempresa.com.br`) costuma ser só um apelido do servidor da hospedagem, e o certificado vem com o nome do servidor. Nesse caso o log mostra `No subject alternative DNS name matching ...`: use em `SMTP_HOST` o nome que está no certificado.
+
+### Tratamento de erros
+
+- Mensagem válida: envia o e-mail e confirma (`ack`).
+- JSON inválido, sem `protocolo` / `aluno.matricula`, e-mail do aluno inválido ou sem destinatário: erro permanente, vai direto para a DLQ.
+- SMTP fora do ar ou recusando temporariamente: erro transitório, o broker tenta de novo e, esgotadas as tentativas, manda para a DLQ.
+
+Para demonstrar o retry e a DLQ, suba o serviço simulando o servidor de e-mail fora do ar (ou coloque `SIMULAR_FALHA_EMAIL=true` no `.env`):
+
+```bash
+SIMULAR_FALHA_EMAIL=true docker compose up -d notificacao
+```
+
+Para testar sem os outros serviços, publique na exchange `matricula.eventos` pela tela de administração, com a routing key `matricula.efetivada` ou `matricula.rejeitada` e um JSON no formato do documento.
+
+Para rodar fora do Docker (pela IDE), defina `RABBITMQ_PASSWORD` com a senha do usuário `notificacao`; os demais valores já têm padrão para `localhost`.
