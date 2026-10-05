@@ -1,17 +1,70 @@
+name: matricula-academica
+
 services:
   frontend:
-    build:
-      context: ./frontend
-      dockerfile: Dockerfile
-
-    container_name: projeto-frontend
-
+    build: ./frontend
+    image: matricula-portal-php:local
+    environment:
+      APP_SEMESTER: ${APP_SEMESTER:-2026/2}
+      APP_DEMO_PASSWORD: ${APP_DEMO_PASSWORD:-matricula123}
+      APP_COOKIE_KEY: ${APP_COOKIE_KEY:-}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_VHOST: matricula
+      RABBITMQ_USER: portal
+      RABBITMQ_PASSWORD: ${RABBITMQ_PORTAL_PASSWORD:?defina no .env}
     ports:
-      - "8080:80"
-
+      - "127.0.0.1:8080:80"
     volumes:
       - ./frontend:/var/www/html
       - frontend_vendor:/var/www/html/vendor
+      - frontend_runtime:/var/www/html/runtime
+      - composer_cache:/root/.composer/cache
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@file_get_contents('http://127.0.0.1/health') === false ? 1 : 0);"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
+    restart: unless-stopped
+
+  portal-results:
+    image: matricula-portal-php:local
+    command: ["php", "yii", "results/listen"]
+    environment:
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_VHOST: matricula
+      RABBITMQ_USER: portal-resultados
+      RABBITMQ_PASSWORD: ${RABBITMQ_RESULTADOS_PASSWORD:?defina no .env}
+    volumes:
+      - ./frontend:/var/www/html
+      - frontend_vendor:/var/www/html/vendor
+      - frontend_runtime:/var/www/html/runtime
+    depends_on:
+      frontend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  academic-simulator:
+    image: matricula-portal-php:local
+    profiles: [test]
+    command: ["php", "tests/broker.php"]
+    environment:
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_VHOST: matricula
+      RABBITMQ_ACADEMICO_PASSWORD: ${RABBITMQ_ACADEMICO_PASSWORD:?defina no .env}
+    volumes:
+      - ./frontend:/var/www/html
+      - frontend_vendor:/var/www/html/vendor
+      - frontend_runtime:/var/www/html/runtime
+    depends_on:
+      frontend:
+        condition: service_healthy
 
   rabbitmq:
     image: rabbitmq:4.3-management
@@ -29,10 +82,11 @@ services:
       RABBITMQ_PORTAL_PASSWORD: ${RABBITMQ_PORTAL_PASSWORD:?defina no .env}
       RABBITMQ_ACADEMICO_PASSWORD: ${RABBITMQ_ACADEMICO_PASSWORD:?defina no .env}
       RABBITMQ_NOTIFICACAO_PASSWORD: ${RABBITMQ_NOTIFICACAO_PASSWORD:?defina no .env}
+      RABBITMQ_RESULTADOS_PASSWORD: ${RABBITMQ_RESULTADOS_PASSWORD:?defina no .env}
 
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
 
     volumes:
       - ./rabbitmq/entrypoint.sh:/usr/local/bin/entrypoint-matricula.sh:ro
@@ -46,6 +100,7 @@ services:
       timeout: 10s
       retries: 10
       start_period: 20s
+    restart: unless-stopped
 
   matricula-service:
     build:
@@ -99,4 +154,6 @@ services:
 
 volumes:
   frontend_vendor:
+  frontend_runtime:
+  composer_cache:
   rabbitmq_data:
