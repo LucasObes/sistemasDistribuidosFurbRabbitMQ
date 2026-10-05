@@ -1,85 +1,148 @@
 # Sistema de Matrícula Acadêmica com RabbitMQ
 
-Portal PHP em Yii2 para o trabalho de Sistemas Distribuídos da FURB. O aluno monta
-sua grade, recebe um protocolo e acompanha o resultado publicado pelo serviço
-acadêmico. A comunicação entre serviços utiliza RabbitMQ.
+Trabalho prático de **Sistemas Distribuídos** — FURB, Prof. Gabriel Castellani.
 
-## Documentação
+Três serviços em três linguagens diferentes trocam mensagens por um broker RabbitMQ,
+sem nenhuma chamada HTTP entre eles. O aluno monta a grade no portal, recebe um
+protocolo em milissegundos e o resto acontece em segundo plano.
 
-- [Pré-requisitos e primeira execução](docs/pre-requisitos.md): Docker, `.env`, portas,
-  inicialização, Windows/WSL e configuração do editor.
-- [Testes e diagnóstico](docs/testes.md): verificações automáticas, portal, mensagens,
-  simulador acadêmico e resultados esperados.
-- [Integração RabbitMQ, C# e Java](docs/integracao-rabbitmq.md): usuários, permissões,
-  filas, exchanges, contratos JSON, confirmações e retentativas.
-- [Desenvolvimento e organização](docs/desenvolvimento.md): serviços, injeção de
-  dependência, views, padrões de código e persistência.
+| Integrante | Responsabilidade |
+|---|---|
+| Jonathan Luiz Dalle Court | Cenário, documentação e apresentação |
+| Lucas P. Obes | Portal de Matrícula (PHP) — produtor |
+| Rafael Setter | Serviço Acadêmico (C#) — consumidor e produtor |
+| Vitor L. M. Ludvig | Serviço de Notificação (Java) e configuração do RabbitMQ |
 
-## Executar
+---
 
-Configure o `.env` seguindo os [pré-requisitos](docs/pre-requisitos.md) antes de
-iniciar. Execute na raiz, onde está `docker-compose.yml`:
+## Rodar o projeto
+
+**Só é preciso ter o Docker.** PHP, .NET, Java, Composer, Maven e RabbitMQ rodam
+todos dentro de containers; nada disso precisa estar instalado na sua máquina.
 
 ```powershell
+git clone https://github.com/LucasObes/sistemasDistribuidosFurbRabbitMQ.git
+cd sistemasDistribuidosFurbRabbitMQ
+./scripts/subir.ps1
+```
+
+No Linux ou no WSL, use `./scripts/subir.sh`.
+
+Se o Windows recusar o script com *"não pode ser carregado porque a execução de
+scripts foi desabilitada"*, libere para o seu usuário — uma vez só:
+
+```powershell
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+```
+
+O script cria o `.env` com senhas aleatórias na primeira execução, constrói as
+imagens, sobe tudo e espera ficar pronto. A primeira vez leva alguns minutos
+(compila C#, Java e instala as dependências PHP); as seguintes levam segundos.
+
+Se preferir fazer à mão, é o equivalente a:
+
+```powershell
+Copy-Item .env.example .env   # e preencher as cinco senhas
 docker compose up -d --build
-docker compose ps
 ```
 
-O frontend instala as dependências pelo Composer dentro do Docker na primeira
-inicialização. Aguarde `frontend` e `rabbitmq` ficarem saudáveis e `portal-results`
-estar em execução.
+### O que abrir
 
-- Portal: [localhost:8080](http://localhost:8080).
-- Administração RabbitMQ: [localhost:15672](http://localhost:15672).
-- Aluno de demonstração: `2021000123` / senha padrão `matricula123`.
-- Administração do broker: usuário `admin`, senha `RABBITMQ_ADMIN_PASSWORD` do `.env`.
+| Endereço | O que é |
+|---|---|
+| <http://localhost:8080> | **Portal de Matrícula** — entre com `2021000123` / `matricula123` |
+| <http://localhost:15672> | Painel do RabbitMQ — usuário `admin`, senha do `.env` |
+| <http://localhost:8025> | Caixa de entrada dos e-mails enviados pelo Serviço de Notificação |
 
-## Fluxo implementado
-
-1. Login de demonstração, sessão e proteção CSRF.
-2. Escolha de disciplinas, busca, filtros, resumo de créditos e validação no servidor.
-3. Reserva persistente de protocolo e chave de idempotência em SQLite.
-4. Publicação de JSON em `matricula.eventos`, com routing key `matricula.solicitada`,
-   mensagem persistente, publisher confirm e verificação de retorno obrigatório.
-5. Acompanhamento por protocolo. Em falhas de publicação, a mesma solicitação pode
-   ser reenviada, preservando protocolo, conteúdo e timestamp.
-6. O consumidor `portal-results` recebe os eventos acadêmicos e grava o resultado
-   antes de confirmar a mensagem. A atualização é idempotente.
-
-O Compose executa o portal, seu consumidor de resultados, o RabbitMQ, o Serviço
-Acadêmico (C#) e o Serviço de Notificação (Java). Com o `matricula-service` parado,
-a solicitação se acumula na fila e o portal a mostra como em processamento; com o
-`notificacao` parado, os resultados ficam na `matricula.notificacoes`, mas o portal
-continua apresentando o resultado normalmente.
-
-Login, aluno, catálogo, horários e vagas são dados locais de demonstração. As vagas
-são estimativas; o portal não aprova matrículas, aplica regras acadêmicas ou envia
-e-mails. Essas responsabilidades pertencem aos serviços externos.
-
-## Verificar e encerrar
+Submeta uma matrícula no portal e acompanhe a mensagem atravessando os três
+serviços:
 
 ```powershell
-docker compose exec frontend composer cs
-docker compose exec frontend composer test
-docker compose exec frontend php tests/permissions.php
-docker compose down
+docker compose logs -f matricula-service notificacao portal-results
 ```
 
-`down` preserva os volumes. `down -v` remove dependências, protocolos e mensagens
-armazenados nos volumes deste projeto. Veja o [roteiro completo de testes](docs/testes.md)
-para conferir o fluxo real de mensagens.
+### Parar e recomeçar
 
-## RabbitMQ
+```powershell
+docker compose stop          # para tudo, preserva filas e protocolos
+docker compose up -d         # volta do ponto em que parou
+docker compose down -v       # apaga tudo e volta ao estado inicial
+```
 
-Ao subir, o broker cria sozinho o vhost, os usuários, as permissões, as exchanges, as filas e a policy de tentativas (`rabbitmq/definitions.json`). As senhas dos usuários vêm do `.env`.
+Mexeu no `.env`? Rode `docker compose up -d`. O `restart` **não** serve: ele
+reinicia o processo com as variáveis antigas, que ficam congeladas no container.
 
-Tela de administração: <http://localhost:15672> (usuário `admin`, senha `RABBITMQ_ADMIN_PASSWORD` do `.env`).
+---
 
-### Conexão
+## Arquitetura
 
-- **Host:** `rabbitmq` dentro do Docker Compose, `localhost` fora dele
-- **Porta:** `5672`
-- **Vhost:** `matricula` (o vhost padrão `/` não existe)
+```
+                        ┌──────────────────────────┐
+   aluno ──HTTP──▶      │   Portal de Matrícula    │
+                        │       PHP / Yii2         │
+                        └────────────┬─────────────┘
+                                     │ publica matricula.solicitada
+                                     ▼
+                     ╔═══════════════════════════════╗
+                     ║  exchange matricula.eventos   ║
+                     ║           (topic)             ║
+                     ╚═══╤═══════════════════════╤═══╝
+                         │                       │
+         matricula.      │                       │  matricula.efetivada
+         solicitada      │                       │  matricula.rejeitada
+                         ▼                       ├──────────────┬──────────────┐
+            ┌─────────────────────────┐          │              │              │
+            │    Serviço Acadêmico    │          ▼              ▼              ▼
+            │          C#             │   ┌────────────┐ ┌────────────┐ ┌────────────┐
+            │  aplica as regras e     │   │ notifica-  │ │  portal.   │ │ (futuros   │
+            │  grava a matrícula      │   │   ções     │ │ resultados │ │ consumi-   │
+            └────────────┬────────────┘   └─────┬──────┘ └─────┬──────┘ │  dores)    │
+                         │                      │              │        └────────────┘
+                         └──publica o resultado─┘              │
+                                                ▼              ▼
+                                   ┌─────────────────────┐  ┌──────────────┐
+                                   │ Serviço de Notifi-  │  │ Portal grava │
+                                   │   cação  (Java)     │  │ o resultado  │
+                                   │   envia o e-mail    │  └──────────────┘
+                                   └─────────────────────┘
+
+   falhou 3 vezes ──▶ matricula.dlx (fanout) ──▶ matricula.dlq
+```
+
+### Serviços
+
+| Serviço | Linguagem | Papel | Detalhes |
+|---|---|---|---|
+| `frontend` | PHP 8.3 / Yii2 | Produtor | [frontend/README.md](frontend/README.md) |
+| `portal-results` | PHP 8.3 | Consumidor (projeta o resultado no portal) | idem |
+| `matricula-service` | C# / .NET 10 | Consumidor **e** produtor | [backend/MatriculaService/README.md](backend/MatriculaService/README.md) |
+| `notificacao` | Java 21 | Consumidor (envia o e-mail) | [notificacao/README.md](notificacao/README.md) |
+| `rabbitmq` | — | Broker | [rabbitmq/](rabbitmq/) |
+| `mailpit` | — | SMTP de mentira, para ver os e-mails | — |
+
+O Serviço Acadêmico faz os dois papéis: consome a solicitação e publica o
+resultado. Assim os dois consumidores nunca conversam entre si — tudo passa pelo
+broker.
+
+### Topologia
+
+| Exchange | Routing key | Fila de destino |
+|---|---|---|
+| `matricula.eventos` (topic) | `matricula.solicitada` | `matricula.solicitacoes` |
+| `matricula.eventos` (topic) | `matricula.efetivada`, `matricula.rejeitada` | `matricula.notificacoes` |
+| `matricula.eventos` (topic) | `matricula.efetivada`, `matricula.rejeitada` | `matricula.portal.resultados` |
+| `matricula.dlx` (fanout) | — | `matricula.dlq` |
+
+Exchanges duráveis e filas quorum, declaradas em
+[`rabbitmq/definitions.json`](rabbitmq/definitions.json) e importadas quando o
+broker sobe. A policy `tentativas-matricula` aplica `delivery-limit: 3`, espera
+progressiva entre as tentativas e o encaminhamento para a DLQ.
+
+Usamos `topic` em vez de `direct` porque um consumidor futuro (auditoria, por
+exemplo) pode se vincular ao padrão `matricula.#` e receber todos os eventos sem
+que nada mude no Portal ou nos outros consumidores.
+
+### Usuários do broker
 
 | Serviço | Usuário | Senha (`.env`) | Publica | Consome |
 |---|---|---|---|---|
@@ -87,77 +150,182 @@ Tela de administração: <http://localhost:15672> (usuário `admin`, senha `RABB
 | Acadêmico | `academico` | `RABBITMQ_ACADEMICO_PASSWORD` | `matricula.efetivada`, `matricula.rejeitada` | `matricula.solicitacoes` |
 | Notificação | `notificacao` | `RABBITMQ_NOTIFICACAO_PASSWORD` | — | `matricula.notificacoes` |
 | Portal (resultados) | `portal-resultados` | `RABBITMQ_RESULTADOS_PASSWORD` | — | `matricula.portal.resultados` |
+| Administração | `admin` | `RABBITMQ_ADMIN_PASSWORD` | — | — |
 
-Todas as publicações vão para a exchange `matricula.eventos`. Qualquer ação fora da tabela é recusada pelo broker (`403 ACCESS_REFUSED`). O usuário `guest` não existe.
+Cada usuário só pode o que está na tabela; qualquer outra ação é recusada com
+`403 ACCESS_REFUSED`. O usuário `guest` não existe e o vhost padrão `/` também não
+— tudo vive no vhost `matricula`.
 
-Nos serviços, leia os dados de conexão de variáveis de ambiente (`RABBITMQ_HOST`, `RABBITMQ_PORT`, `RABBITMQ_VHOST`, `RABBITMQ_USER`, `RABBITMQ_PASSWORD`) em vez de deixar no código.
+---
 
-### Regras para o código
+## Contratos das mensagens
 
-1. Não declarar exchanges nem filas no código: elas já são criadas pelo broker e os usuários não têm permissão para isso.
-2. Publicar com publisher confirms, `delivery_mode = 2`, `content_type = application/json` e o protocolo em `message_id`.
-3. Consumir com ack manual e prefetch; dar `ack` só depois de processar.
-4. Em caso de erro, usar `basic.reject` (nunca `basic.nack`):
-   - erro transitório: `requeue = true`, o broker tenta de novo após 5, 10 e 15 s;
+JSON em todas, publicadas com `delivery_mode = 2` (gravadas em disco),
+`content_type: application/json` e o protocolo em `message_id`.
+
+`matricula.solicitada`, publicada pelo Portal:
+
+```json
+{
+  "protocolo": "MAT-2026-2-000184",
+  "semestre": "2026/2",
+  "aluno": { "matricula": "2021000123", "curso": "CCO", "email": "aluno@example.com" },
+  "disciplinas": [
+    { "codigo": "CCP0031", "turma": "A" },
+    { "codigo": "MAT0045", "turma": "B" }
+  ],
+  "solicitadoEm": "2026-09-23T19:04:11-03:00"
+}
+```
+
+`matricula.efetivada`, publicada pelo Serviço Acadêmico. A matrícula pode ser
+parcial — algumas disciplinas aceitas e outras não:
+
+```json
+{
+  "protocolo": "MAT-2026-2-000184",
+  "semestre": "2026/2",
+  "aluno": { "matricula": "2021000123", "email": "aluno@example.com" },
+  "disciplinasEfetivadas": [ { "codigo": "CCP0031", "turma": "A" } ],
+  "disciplinasRecusadas": [
+    { "codigo": "MAT0045", "turma": "B", "motivo": "SEM_VAGA" }
+  ],
+  "efetivadoEm": "2026-09-23T19:04:13-03:00"
+}
+```
+
+`matricula.rejeitada` tem o mesmo formato e é usada quando **nenhuma** disciplina
+pôde ser efetivada. Motivos possíveis: `SEM_VAGA`, `PRE_REQUISITO_PENDENTE`,
+`CHOQUE_HORARIO`, `DISCIPLINA_REPETIDA`, `PENDENCIA_FINANCEIRA`.
+
+O campo `efetivadoEm` sai sem fração de segundo (`2026-09-23T19:04:13-03:00`),
+exatamente como o documento especifica.
+
+---
+
+## Regras para o código
+
+Valem para os três serviços:
+
+1. **Não declarar exchanges nem filas no código.** Elas já existem e os usuários
+   não têm permissão de configuração.
+2. Publicar com **publisher confirms**, `delivery_mode = 2`,
+   `content_type: application/json` e o protocolo em `message_id`.
+3. Consumir com **ack manual** e prefetch. Confirmar só depois de processar.
+4. Em caso de erro, usar `basic.reject` — **nunca** `basic.nack`:
+   - erro transitório: `requeue = true`, o broker tenta de novo;
    - erro permanente: `requeue = false`, vai direto para a `matricula.dlq`.
 
-   No RabbitMQ 4.3 o `nack` não conta como tentativa, então a mensagem nunca chegaria na DLQ.
+   No RabbitMQ 4.3 o `nack` não incrementa o contador de entregas, então a
+   mensagem nunca chegaria na DLQ.
+5. Ler host, porta, vhost, usuário e senha de variáveis de ambiente
+   (`RABBITMQ_HOST`, `RABBITMQ_PORT`, `RABBITMQ_VHOST`, `RABBITMQ_USER`,
+   `RABBITMQ_PASSWORD`), nunca do código.
+6. Manter **idempotência**: a mesma mensagem pode ser entregue mais de uma vez,
+   e o protocolo é a chave para reconhecer a repetição.
 
-### Topologia
+---
 
-| Exchange | Routing key | Fila |
+## Testar
+
+```powershell
+./scripts/testar.ps1
+```
+
+Roda as verificações dos três serviços e um teste de ponta a ponta que publica uma
+matrícula e confere o resultado e o e-mail. No Linux ou WSL, `./scripts/testar.sh`.
+
+### Cenários para a demonstração
+
+Todos pelo portal, com o aluno `2021000123`:
+
+| Selecionar no portal | Resultado | Por quê |
 |---|---|---|
-| `matricula.eventos` (topic) | `matricula.solicitada` | `matricula.solicitacoes` |
-| `matricula.eventos` (topic) | `matricula.efetivada` | `matricula.notificacoes` |
-| `matricula.eventos` (topic) | `matricula.rejeitada` | `matricula.notificacoes` |
-| `matricula.eventos` (topic) | `matricula.efetivada`, `matricula.rejeitada` | `matricula.portal.resultados` |
-| `matricula.dlx` (fanout) | — | `matricula.dlq` |
+| `CCP0031` turma A | **Efetivada** | Ana já cursou o pré-requisito `CCP0021` e a turma tem vaga |
+| `MAT0045` turma B | **Rejeitada** · `SEM_VAGA` | A turma nasce com as 10 vagas ocupadas |
+| `CCP0040` turma A | **Rejeitada** · `PRE_REQUISITO_PENDENTE` | Exige `CCP0031`, que ela ainda não cursou |
+| `CCP0031 A` + `MAT0045 B` | **Parcial** | Uma aceita, outra sem vaga |
+| `HUM0012` turma A | **Efetivada** | O C# não conhece essa disciplina e a cria a partir da mensagem |
+| `CCP0031 A` de novo | **Rejeitada** · `DISCIPLINA_REPETIDA` | Já matriculada neste semestre |
 
-As filas são quorum queues. A policy `tentativas-matricula` aplica nas filas de consumo o limite de 3 novas tentativas, a espera entre elas e o envio para a `matricula.dlx`.
+Dois cenários não cabem no portal, porque dependem de outro aluno ou de uma
+mensagem inválida:
 
-### Comandos
+| Cenário | Como provocar |
+|---|---|
+| `PENDENCIA_FINANCEIRA` | Publicar com `aluno.matricula` = `2021000999` |
+| `CHOQUE_HORARIO` | Publicar `CCP0021 A` e `MAT0030 A` juntas — mesmo dia e horário |
+| Mensagem na DLQ | Publicar um corpo que não seja JSON válido |
 
-- `docker compose logs -f rabbitmq`: acompanha o log
-- `docker compose stop rabbitmq`: para o broker sem perder as mensagens
-- `docker compose down -v`: apaga tudo; na próxima subida a topologia é recriada do zero (usar depois de alterar o `definitions.json`)
+Use o painel do RabbitMQ em **Exchanges → `matricula.eventos`**, routing key
+`matricula.solicitada`, com o JSON da seção de contratos. O
+[README do Serviço Acadêmico](backend/MatriculaService/README.md) lista os alunos
+e as turmas do catálogo interno.
 
-Trocou uma senha no `.env`? Basta rodar `docker compose up -d rabbitmq` de novo.
+### Tolerância a falhas
 
-## Serviço de Notificação (Java)
+Pare o Serviço Acadêmico e envie algumas matrículas:
 
-Consome a fila `matricula.notificacoes` e envia ao aluno um e-mail com o resultado da matrícula.
-
-```bash
-docker compose up -d --build rabbitmq notificacao
-docker compose logs -f notificacao
+```powershell
+docker compose stop matricula-service
+# submeta no portal: o protocolo é devolvido normalmente
+docker compose start matricula-service
 ```
 
-### Envio de e-mail
+As mensagens se acumulam na fila e são processadas quando o serviço volta — nada
+se perde, e o aluno nem percebe. É o desacoplamento temporal na prática.
 
-Por padrão o Compose sobe junto o **Mailpit**, um servidor SMTP de mentira que captura os e-mails em vez de entregá-los. Não precisa de conta nem de senha: os e-mails aparecem na caixa de entrada web em <http://localhost:8025>, com assunto, corpo e cabeçalhos. É o suficiente para demonstrar o envio.
+Para ver o retry e a DLQ, derrube o servidor de e-mail:
 
-Para enviar de verdade, configure um SMTP no `.env` (`SMTP_HOST`, `SMTP_PORTA`, `SMTP_SEGURANCA`, `SMTP_USUARIO`, `SMTP_SENHA`, `SMTP_REMETENTE`); os valores do `.env` têm prioridade sobre o Mailpit. No Gmail, a `SMTP_SENHA` é uma senha de app, não a senha da conta.
-
-Destinatário: o campo `aluno.email` da mensagem, se o Serviço Acadêmico enviar; senão, o `EMAIL_DESTINATARIO_PADRAO` do `.env`.
-
-O Portal sempre envia o `aluno.email`, então o `EMAIL_DESTINATARIO_PADRAO` só entra em cena ao publicar a mensagem à mão. Para receber o e-mail do aluno de demonstração em um endereço real, use o `APP_DEMO_EMAIL` do `.env`: vazio, o portal manda `aluno@example.com`, que nunca entrega.
-
-Ao iniciar, o serviço testa o login no SMTP. Usuário ou senha errados, ou falha na criptografia, impedem o serviço de subir (o container fica reiniciando: veja o log).
-
-Se o SMTP for de uma hospedagem compartilhada, o endereço do seu domínio (ex.: `smtp.suaempresa.com.br`) costuma ser só um apelido do servidor da hospedagem, e o certificado vem com o nome do servidor. Nesse caso o log mostra `No subject alternative DNS name matching ...`: use em `SMTP_HOST` o nome que está no certificado.
-
-### Tratamento de erros
-
-- Mensagem válida: envia o e-mail e confirma (`ack`).
-- JSON inválido, sem `protocolo` / `aluno.matricula`, e-mail do aluno inválido ou sem destinatário: erro permanente, vai direto para a DLQ.
-- SMTP fora do ar ou recusando temporariamente: erro transitório, o broker tenta de novo e, esgotadas as tentativas, manda para a DLQ.
-
-Para demonstrar o retry e a DLQ, suba o serviço simulando o servidor de e-mail fora do ar (ou coloque `SIMULAR_FALHA_EMAIL=true` no `.env`):
-
-```bash
-SIMULAR_FALHA_EMAIL=true docker compose up -d notificacao
+```powershell
+docker compose stop mailpit
 ```
 
-Para testar sem os outros serviços, publique na exchange `matricula.eventos` pela tela de administração, com a routing key `matricula.efetivada` ou `matricula.rejeitada` e um JSON no formato do documento.
+O Java falha, devolve a mensagem, o broker espera e tenta de novo três vezes.
+Depois disso, a mensagem vai para a `matricula.dlq`.
 
-Para rodar fora do Docker (pela IDE), defina `RABBITMQ_PASSWORD` com a senha do usuário `notificacao`; os demais valores já têm padrão para `localhost`.
+---
+
+## Documentação
+
+- [Pré-requisitos e primeira execução](docs/pre-requisitos.md) — Docker, `.env`,
+  portas, Windows/WSL e configuração do editor.
+- [Testes e diagnóstico](docs/testes.md) — verificações, mensagens e o que esperar
+  em cada fila.
+- [Integração RabbitMQ, C# e Java](docs/integracao-rabbitmq.md) — usuários,
+  permissões, contratos e retentativas.
+- [Desenvolvimento e organização](docs/desenvolvimento.md) — estrutura do portal,
+  injeção de dependência e padrões de código.
+
+Documentação de cada serviço:
+[Portal PHP](frontend/README.md) ·
+[Serviço Acadêmico C#](backend/MatriculaService/README.md) ·
+[Serviço de Notificação Java](notificacao/README.md)
+
+---
+
+## Comandos do dia a dia
+
+| Comando | Para quê |
+|---|---|
+| `docker compose ps` | Ver o estado dos serviços |
+| `docker compose logs -f <serviço>` | Acompanhar um log |
+| `docker compose up -d --build <serviço>` | Reconstruir um serviço depois de mexer no código |
+| `docker compose restart portal-results` | Recarregar o consumidor PHP após editar classes |
+| `docker compose exec rabbitmq rabbitmqctl list_queues -p matricula name messages consumers` | Contagem das filas |
+| `docker compose down -v` | Zerar tudo (obrigatório após mudar o `definitions.json`) |
+
+## Quando algo dá errado
+
+| Sintoma | O que fazer |
+|---|---|
+| `defina no .env` ao subir | Falta uma senha no `.env`. Rode `./scripts/subir.ps1`, que preenche as que estiverem vazias |
+| `403 ACCESS_REFUSED` nos logs | A senha do `.env` não bate com a do broker. `docker compose down -v` e suba de novo |
+| Porta 8080, 5672, 15672 ou 8025 ocupada | Outro projeto está usando. Pare-o ou mude a porta no `docker-compose.yml` |
+| O protocolo fica em **Em processamento** | O `matricula-service` está parado ou com erro: `docker compose logs matricula-service` |
+| Nenhum e-mail no Mailpit | `docker compose logs notificacao`. Se o SMTP do `.env` estiver preenchido com credenciais erradas, o serviço nem sobe |
+| Mensagens parando na `matricula.dlq` | Payload fora do contrato. Inspecione a fila no painel do RabbitMQ |
+| Resultados rejeitados como `DISCIPLINA_REPETIDA` sem motivo | O banco do C# é in-memory e acumula durante a execução. `docker compose restart matricula-service` zera |
+
+Código PHP é montado por volume: editar reflete na hora. C# e Java são compilados
+na imagem e exigem `up -d --build`.

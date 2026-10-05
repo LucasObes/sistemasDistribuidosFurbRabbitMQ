@@ -9,10 +9,20 @@
 - Acesso à internet na primeira construção, para baixar imagens, pacotes do sistema
   e dependências Composer.
 
-PHP, Apache, Composer e RabbitMQ executam nos containers. Não é necessário instalar
-PHP, Composer, banco SQLite, Node.js, .NET ou Java no host para rodar o portal e o
-simulador fornecidos neste repositório. Os serviços externos C# e Java possuem seus
-próprios requisitos, que não são definidos aqui.
+Tudo executa nos containers: PHP, Apache, Composer, .NET SDK, JDK, Maven e RabbitMQ.
+Não é necessário instalar nenhum deles no host — nem para o portal, nem para o
+Serviço Acadêmico em C#, nem para o Serviço de Notificação em Java.
+
+Instalar o SDK do .NET ou um JDK no host só é útil para abrir esses projetos na IDE
+e depurá-los fora do Docker.
+
+## Caminho rápido
+
+Na raiz do repositório, `./scripts/subir.ps1` (ou `./scripts/subir.sh` no Linux e
+no WSL) faz tudo o que está descrito neste documento: confere o Docker, cria o
+`.env` com senhas aleatórias, constrói as imagens e espera os serviços ficarem
+prontos. As seções abaixo descrevem cada passo, para quando algo der errado ou
+você quiser fazer à mão.
 
 ## Windows e WSL
 
@@ -51,7 +61,8 @@ container independente.
 
 ## Configurar o ambiente
 
-Na raiz, copie `.env.example` para `.env` somente se o `.env` ainda não existir.
+O `./scripts/subir.ps1` já faz isso e preenche as senhas. Para fazer à mão: na
+raiz, copie `.env.example` para `.env` somente se o `.env` ainda não existir.
 
 PowerShell:
 
@@ -99,7 +110,7 @@ validadas no RabbitMQ; editar o arquivo não prova que as credenciais do broker 
 docker compose config --quiet
 docker compose up -d --build
 docker compose ps
-docker compose logs --tail 100 frontend portal-results rabbitmq
+docker compose logs --tail 100 frontend portal-results matricula-service notificacao rabbitmq
 ```
 
 `config --quiet` valida o Compose sem imprimir o ambiente resolvido com as senhas.

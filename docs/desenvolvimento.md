@@ -1,6 +1,21 @@
 # Desenvolvimento e organização
 
-## Estrutura
+Este documento trata do **Portal PHP**. Os outros serviços têm documentação
+própria: [Serviço Acadêmico C#](../backend/MatriculaService/README.md) e
+[Serviço de Notificação Java](../notificacao/README.md).
+
+## Estrutura do repositório
+
+| Caminho | Serviço |
+|---|---|
+| `frontend/` | Portal de Matrícula e consumidor de resultados (PHP/Yii2) |
+| `backend/MatriculaService/` | Serviço Acadêmico (C#/.NET) |
+| `notificacao/` | Serviço de Notificação (Java) |
+| `rabbitmq/` | Topologia, políticas e inicialização do broker |
+| `scripts/` | `subir` e `testar`, nas versões PowerShell e shell |
+| `docs/` | Esta documentação |
+
+## Estrutura do portal
 
 | Caminho | Responsabilidade |
 |---|---|
@@ -12,7 +27,6 @@
 | `frontend/config/` | Configurações de aplicação e parâmetros |
 | `frontend/tests/` | Testes em memória e verificações do broker |
 | `frontend/web/` | Raiz pública, CSS e JavaScript |
-| `rabbitmq/` | Topologia, políticas e inicialização do broker |
 
 Arquivos e classes em `services/` usam o sufixo `Service`:
 

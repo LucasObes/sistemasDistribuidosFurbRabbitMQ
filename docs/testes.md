@@ -3,6 +3,11 @@
 Todos os comandos partem da raiz e utilizam PHP/Composer dentro do Docker.
 Primeiro conclua os [pré-requisitos](pre-requisitos.md).
 
+`./scripts/testar.ps1` (ou `./scripts/testar.sh`) executa as verificações
+automáticas e um teste de ponta a ponta que publica uma matrícula de verdade e
+confere o resultado no portal e o e-mail no Mailpit. Use as seções abaixo quando
+algo falhar ou para testar um serviço isoladamente.
+
 ## Verificações automáticas
 
 ```powershell
@@ -30,8 +35,14 @@ o usuário `portal` não pode consumir notificações nem publicar resultados.
 ## Fluxo real com o simulador acadêmico
 
 O simulador substitui o C# apenas neste teste. Ele utiliza mensagens reais e grava
-um resultado no banco do portal. Execute com o consumidor C# parado, para que ele
-não dispute a mesma solicitação.
+um resultado no banco do portal. O `matricula-service` consome a mesma fila
+`matricula.solicitacoes`, então os dois disputariam a solicitação. Pare o C# antes:
+
+```powershell
+docker compose stop matricula-service
+```
+
+Ao terminar, `docker compose start matricula-service` devolve o fluxo normal.
 
 Com o protocolo recém-criado, execute o comando abaixo, substituindo o exemplo:
 
@@ -56,8 +67,12 @@ docker compose exec frontend php tests/broker.php --demo-request
 ```
 
 Esse comando imprime o protocolo e cria dados reais de demonstração. Utilize-o
-no comando `--demo-result`. O teste não comprova regras acadêmicas do C# nem envio
-de e-mail pelo Java; esses serviços devem ser validados separadamente.
+no comando `--demo-result`. Esse teste cobre só o portal: não exercita as regras
+acadêmicas do C# nem o envio de e-mail pelo Java.
+
+Com o `matricula-service` no ar, o mesmo `--demo-request` percorre o sistema
+inteiro — é exatamente o que o `./scripts/testar.ps1` faz. O resultado aparece no
+portal e o e-mail correspondente, em <http://localhost:8025>.
 
 ## Conferir o RabbitMQ
 
@@ -67,9 +82,9 @@ antes e depois do teste, considerando mensagens de execuções anteriores.
 
 | Fila | Comportamento esperado |
 |---|---|
-| `matricula.solicitacoes` | Recebe o pedido; permanece pendente sem C# ou simulador |
+| `matricula.solicitacoes` | Recebe o pedido; o C# consome e publica o resultado. Permanece pendente se o `matricula-service` estiver parado |
 | `matricula.portal.resultados` | Possui um consumidor e processa o resultado do portal |
-| `matricula.notificacoes` | Recebe uma cópia do resultado; acumula sem Java |
+| `matricula.notificacoes` | Recebe uma cópia do resultado; o Java consome e envia o e-mail. Acumula se o `notificacao` estiver parado |
 | `matricula.dlq` | Não deve aumentar em um fluxo válido |
 
 `Ready` indica mensagens aguardando entrega; `Unacked` indica entregas ainda sem
@@ -81,7 +96,7 @@ docker compose exec rabbitmq rabbitmq-diagnostics -q check_running
 docker compose exec rabbitmq rabbitmq-diagnostics -q check_local_alarms
 docker compose exec rabbitmq rabbitmqctl list_queues -p matricula name messages_ready messages_unacknowledged consumers
 docker compose exec rabbitmq rabbitmqctl list_bindings -p matricula
-docker compose logs --tail 100 frontend portal-results rabbitmq
+docker compose logs --tail 100 frontend portal-results matricula-service notificacao rabbitmq
 ```
 
 O broker deve estar ativo, sem alarmes, e a fila de resultados deve ter um consumidor.

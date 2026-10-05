@@ -36,7 +36,7 @@ Exemplo de solicitação:
 }
 ```
 
-`aluno.email` fornece o contato para a notificação pelo Java. Para integração real, substitua o endereço de exemplo pelo contato institucional.
+`aluno.email` fornece o contato para a notificação pelo Java. O endereço do aluno de demonstração vem de `APP_DEMO_EMAIL` no `.env`; vazio, o portal envia `aluno@example.com`, que nunca entrega. Para integração real, use o contato institucional.
 
 O C# deve publicar o resultado com o mesmo protocolo, semestre e matrícula:
 
@@ -50,6 +50,8 @@ O C# deve publicar o resultado com o mesmo protocolo, semestre e matrícula:
   "efetivadoEm": "2026-10-04T18:00:03-03:00"
 }
 ```
+
+`efetivadoEm` e `solicitadoEm` seguem `yyyy-MM-ddTHH:mm:sszzz`, **sem fração de segundo**: o consumidor do Portal valida com `/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})$/D` e rejeita qualquer outra forma. A serialização padrão do .NET inclui a fração e seria recusada; por isso o C# usa um conversor próprio e o container define `TZ=America/Sao_Paulo`.
 
 Use `matricula.efetivada` se pelo menos uma disciplina foi aceita. Para rejeição total, use `matricula.rejeitada`, lista de efetivadas vazia e todas as disciplinas em `disciplinasRecusadas`, com `motivo` não vazio. Resultados parciais devem listar todas as disciplinas, cada uma exatamente uma vez. O Portal classifica o resultado como integral, parcial ou rejeitado.
 
@@ -67,3 +69,7 @@ planejamento específico, preservando mensagens e volumes. Alterações de crede
 também devem ser conferidas no broker após a recriação dos containers.
 
 Consulte [os pré-requisitos](pre-requisitos.md) e [o roteiro de testes](testes.md).
+Cada serviço documenta o próprio lado da integração:
+[Portal PHP](../frontend/README.md),
+[Serviço Acadêmico C#](../backend/MatriculaService/README.md) e
+[Serviço de Notificação Java](../notificacao/README.md).
