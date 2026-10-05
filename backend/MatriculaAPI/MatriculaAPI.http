@@ -1,6 +1,0 @@
-@MatriculaAPI_HostAddress = http://localhost:32768
-
-GET {{MatriculaAPI_HostAddress}}/weatherforecast/
-Accept: application/json
-
-###

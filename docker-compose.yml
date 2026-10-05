@@ -47,6 +47,28 @@ services:
       retries: 10
       start_period: 20s
 
+  matricula-service:
+    build:
+      context: ./backend/MatriculaService
+      dockerfile: Dockerfile
+
+    container_name: projeto-matricula-service
+
+    # o serviço reconecta sozinho, mas esperar o broker evita ruído no log da subida
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+    environment:
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_VHOST: matricula
+      RABBITMQ_USER: academico
+      RABBITMQ_PASSWORD: ${RABBITMQ_ACADEMICO_PASSWORD:?defina no .env}
+      RABBITMQ_PREFETCH: 10
+
+    restart: unless-stopped
+
 volumes:
   frontend_vendor:
   rabbitmq_data:
