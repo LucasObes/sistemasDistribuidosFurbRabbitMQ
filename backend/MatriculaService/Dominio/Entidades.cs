@@ -55,7 +55,12 @@ public sealed class Turma
     public required string Codigo { get; set; }
     public required string Semestre { get; set; }
 
-    public int Vagas { get; set; }
+    /// <summary>
+    /// Limite fixo de vagas de qualquer turma. Deixa o cenário de turma lotada
+    /// fácil de demonstrar: dez matrículas na mesma turma e a próxima sai com SEM_VAGA.
+    /// </summary>
+    public const int VagasPorTurma = 10;
+
     public int Ocupadas { get; set; }
 
     // Nulos nas turmas criadas a partir da solicitação: o Portal manda apenas
@@ -68,7 +73,7 @@ public sealed class Turma
 
     public Disciplina? Disciplina { get; set; }
 
-    public bool TemVaga => Ocupadas < Vagas;
+    public bool TemVaga => Ocupadas < VagasPorTurma;
 
     public bool TemHorario => DiaSemana is not null && HoraInicio is not null && HoraFim is not null;
 

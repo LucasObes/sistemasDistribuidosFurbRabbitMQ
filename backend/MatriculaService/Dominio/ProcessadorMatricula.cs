@@ -1,9 +1,7 @@
 ﻿using System.Text.Json;
-using MatriculaService.Configuracao;
 using MatriculaService.Dados;
 using MatriculaService.Mensageria;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 
 namespace MatriculaService.Dominio;
 
@@ -15,7 +13,6 @@ public sealed record ResultadoProcessamento(MatriculaResultado Resultado, bool J
 /// </summary>
 public sealed class ProcessadorMatricula(
     AcademicoDbContext db,
-    IOptions<AcademicoOptions> options,
     ILogger<ProcessadorMatricula> logger)
 {
     public async Task<ResultadoProcessamento> ProcessarAsync(MatriculaSolicitada msg, CancellationToken ct)
@@ -118,8 +115,8 @@ public sealed class ProcessadorMatricula(
 
     /// <summary>
     /// A disciplina é dado do Portal, não do catálogo local: o que não existe é criado
-    /// em vez de recusado. A turma nova entra sem horário (a mensagem não informa) e com
-    /// a capacidade padrão, então ela não participa da regra de choque de horário.
+    /// em vez de recusado. A turma nova entra sem horário (a mensagem não informa),
+    /// então ela não participa da regra de choque de horário.
     /// </summary>
     private async Task<Turma> ObterOuCriarTurmaAsync(
         DisciplinaSolicitada pedida, string semestre, CancellationToken ct)
@@ -152,7 +149,6 @@ public sealed class ProcessadorMatricula(
             DisciplinaCodigo = pedida.Codigo,
             Codigo = pedida.Turma,
             Semestre = semestre,
-            Vagas = options.Value.VagasPadrao,
             Ocupadas = 0,
             CriadaPelaSolicitacao = true
         };
@@ -160,7 +156,7 @@ public sealed class ProcessadorMatricula(
 
         logger.LogInformation(
             "Turma {Disciplina} {Turma} de {Semestre} criada a partir da solicitação com {Vagas} vagas",
-            pedida.Codigo, pedida.Turma, semestre, turma.Vagas);
+            pedida.Codigo, pedida.Turma, semestre, Turma.VagasPorTurma);
 
         return turma;
     }
@@ -174,7 +170,7 @@ public sealed class ProcessadorMatricula(
         var resultado = new MatriculaResultado(
             msg.Protocolo,
             msg.Semestre,
-            new AlunoResultado(msg.Aluno.Matricula),
+            new AlunoResultado(msg.Aluno.Matricula, msg.Aluno.Email),
             efetivadas,
             recusadas,
             DateTimeOffset.Now);

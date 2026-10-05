@@ -44,16 +44,18 @@ public sealed class DadosIniciais(IServiceProvider provedor, ILogger<DadosInicia
                 PreRequisitos = [new PreRequisito { DisciplinaCodigo = "CCP0040", RequisitoCodigo = "CCP0031" }]
             });
 
+        // Toda turma tem Turma.VagasPorTurma vagas; aqui só varia quanto já está ocupado.
         db.Turmas.AddRange(
-            Turma("CCP0031", "A", vagas: 40, ocupadas: 10, DayOfWeek.Monday, "19:00", "20:40"),
-            Turma("CCP0031", "B", vagas: 40, ocupadas: 40, DayOfWeek.Tuesday, "19:00", "20:40"),
-            Turma("MAT0045", "A", vagas: 30, ocupadas: 5, DayOfWeek.Monday, "20:50", "22:30"),
-            Turma("MAT0045", "B", vagas: 30, ocupadas: 30, DayOfWeek.Tuesday, "20:50", "22:30"),
-            Turma("CCP0040", "A", vagas: 30, ocupadas: 0, DayOfWeek.Monday, "19:00", "20:40"),
+            Turma("CCP0031", "A", ocupadas: 8, DayOfWeek.Monday, "19:00", "20:40"),
+            // B lotada: pedir CCP0031 B demonstra o SEM_VAGA
+            Turma("CCP0031", "B", ocupadas: Dominio.Turma.VagasPorTurma, DayOfWeek.Tuesday, "19:00", "20:40"),
+            Turma("MAT0045", "A", ocupadas: 5, DayOfWeek.Monday, "20:50", "22:30"),
+            Turma("MAT0045", "B", ocupadas: Dominio.Turma.VagasPorTurma, DayOfWeek.Tuesday, "20:50", "22:30"),
+            Turma("CCP0040", "A", ocupadas: 0, DayOfWeek.Monday, "19:00", "20:40"),
             // CCP0021 e MAT0030 não têm pré-requisito e caem no mesmo horário:
             // pedir as duas na mesma solicitação demonstra o choque de horário
-            Turma("CCP0021", "A", vagas: 40, ocupadas: 0, DayOfWeek.Wednesday, "19:00", "20:40"),
-            Turma("MAT0030", "A", vagas: 40, ocupadas: 0, DayOfWeek.Wednesday, "19:00", "20:40"));
+            Turma("CCP0021", "A", ocupadas: 0, DayOfWeek.Wednesday, "19:00", "20:40"),
+            Turma("MAT0030", "A", ocupadas: 0, DayOfWeek.Wednesday, "19:00", "20:40"));
 
         db.Alunos.AddRange(
             // Aluno do exemplo do documento: cumpriu os pré-requisitos e está regular
@@ -87,24 +89,24 @@ public sealed class DadosIniciais(IServiceProvider provedor, ILogger<DadosInicia
         await db.SaveChangesAsync(cancellationToken);
 
         logger.LogInformation(
-            "Banco in-memory carregado: {Alunos} alunos, {Disciplinas} disciplinas e {Turmas} turmas de catálogo do semestre {Semestre}",
+            "Banco in-memory carregado: {Alunos} alunos, {Disciplinas} disciplinas e {Turmas} turmas de catálogo do semestre {Semestre}, {Vagas} vagas por turma",
             await db.Alunos.CountAsync(cancellationToken),
             await db.Disciplinas.CountAsync(cancellationToken),
             await db.Turmas.CountAsync(cancellationToken),
-            Semestre);
+            Semestre,
+            Dominio.Turma.VagasPorTurma);
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     private static Turma Turma(
-        string disciplina, string codigo, int vagas, int ocupadas,
+        string disciplina, string codigo, int ocupadas,
         DayOfWeek dia, string inicio, string fim) =>
         new()
         {
             DisciplinaCodigo = disciplina,
             Codigo = codigo,
             Semestre = Semestre,
-            Vagas = vagas,
             Ocupadas = ocupadas,
             DiaSemana = dia,
             HoraInicio = TimeOnly.Parse(inicio),

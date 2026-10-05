@@ -7,6 +7,7 @@ services:
     environment:
       APP_SEMESTER: ${APP_SEMESTER:-2026/2}
       APP_DEMO_PASSWORD: ${APP_DEMO_PASSWORD:-matricula123}
+      APP_DEMO_EMAIL: ${APP_DEMO_EMAIL:-}
       APP_COOKIE_KEY: ${APP_COOKIE_KEY:-}
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PORT: 5672
@@ -121,6 +122,31 @@ services:
       RABBITMQ_USER: academico
       RABBITMQ_PASSWORD: ${RABBITMQ_ACADEMICO_PASSWORD:?defina no .env}
       RABBITMQ_PREFETCH: 10
+      # sem isto o container roda em UTC e o efetivadoEm sai com offset +00:00
+      TZ: America/Sao_Paulo
+
+    restart: unless-stopped
+
+  # Servidor SMTP de mentira: captura os e-mails em vez de entregá-los, e mostra
+  # tudo numa caixa de entrada web. Serve para demonstrar o envio sem precisar de
+  # uma conta de e-mail de verdade.
+  mailpit:
+    image: axllent/mailpit:v1.28
+
+    container_name: projeto-mailpit
+
+    ports:
+      - "127.0.0.1:8025:8025"
+
+    environment:
+      TZ: America/Sao_Paulo
+
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
     restart: unless-stopped
 
@@ -133,6 +159,8 @@ services:
     depends_on:
       rabbitmq:
         condition: service_healthy
+      mailpit:
+        condition: service_healthy
 
     environment:
       RABBITMQ_HOST: rabbitmq
@@ -141,12 +169,14 @@ services:
       RABBITMQ_USER: notificacao
       RABBITMQ_PASSWORD: ${RABBITMQ_NOTIFICACAO_PASSWORD:?defina no .env}
       SIMULAR_FALHA_EMAIL: ${SIMULAR_FALHA_EMAIL:-false}
-      SMTP_HOST: ${SMTP_HOST:-}
-      SMTP_PORTA: ${SMTP_PORTA:-587}
-      SMTP_SEGURANCA: ${SMTP_SEGURANCA:-starttls}
+      # Por padrão aponta para o Mailpit, que não pede usuário nem criptografia.
+      # Para um SMTP de verdade, defina as quatro variáveis no .env.
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORTA: ${SMTP_PORTA:-1025}
+      SMTP_SEGURANCA: ${SMTP_SEGURANCA:-nenhuma}
       SMTP_USUARIO: ${SMTP_USUARIO:-}
       SMTP_SENHA: ${SMTP_SENHA:-}
-      SMTP_REMETENTE: ${SMTP_REMETENTE:-}
+      SMTP_REMETENTE: ${SMTP_REMETENTE:-matricula@furb.br}
       EMAIL_DESTINATARIO_PADRAO: ${EMAIL_DESTINATARIO_PADRAO:-}
       TZ: America/Sao_Paulo
 

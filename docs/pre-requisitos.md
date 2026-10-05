@@ -42,6 +42,7 @@ inicie o Docker Desktop ou o daemon Docker antes de continuar.
 | `8080` | Portal PHP |
 | `5672` | Conexão AMQP de aplicações externas |
 | `15672` | Painel administrativo RabbitMQ |
+| `8025` | Caixa de entrada do Mailpit (e-mails do Serviço de Notificação) |
 
 As portas são publicadas apenas em `127.0.0.1`. Elas devem estar disponíveis; outro
 projeto ou serviço utilizando uma dessas portas impede a inicialização correspondente.
@@ -85,6 +86,7 @@ O `.env` é ignorado pelo Git.
 |---|---|
 | `APP_SEMESTER` | `2026/2`; formato `AAAA/1` ou `AAAA/2` |
 | `APP_DEMO_PASSWORD` | `matricula123`; senha do aluno `2021000123` |
+| `APP_DEMO_EMAIL` | Pode ficar vazia; vazia usa `aluno@example.com`, que nunca entrega. Preencha com um endereço real para receber o e-mail do Serviço de Notificação |
 | `APP_COOKIE_KEY` | Pode ficar vazia; o entrypoint gera e persiste uma chave |
 
 Alterar o `.env` depois da inicialização exige recriar os containers para atualizar

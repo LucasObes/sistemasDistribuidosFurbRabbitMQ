@@ -15,6 +15,13 @@ final class User extends BaseObject implements IdentityInterface
     public string $curso = 'CCO';
     public string $email = 'aluno@example.com';
 
+    public function init(): void
+    {
+        parent::init();
+        // example.com nunca entrega e-mail: defina APP_DEMO_EMAIL para receber de verdade
+        $this->email = getenv('APP_DEMO_EMAIL') ?: $this->email;
+    }
+
     public static function findIdentity($id): ?self
     {
         return (string) $id === '2021000123' ? new self() : null;

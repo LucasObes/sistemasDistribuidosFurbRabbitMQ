@@ -55,7 +55,8 @@ public class ServicoEmail {
         }
         try (Transport transport = sessao.getTransport("smtp")) {
             transport.connect(config.host(), config.porta(), config.usuario(), config.senha());
-            log.info("SMTP {}:{} conectado com o usuário {}", config.host(), config.porta(), config.usuario());
+            log.info("SMTP {}:{} conectado ({})", config.host(), config.porta(),
+                    config.usuario() == null ? "sem autenticação" : "usuário " + config.usuario());
         } catch (AuthenticationFailedException e) {
             throw new IllegalStateException("O servidor SMTP recusou o usuário ou a senha, confira o .env", e);
         } catch (MessagingException e) {

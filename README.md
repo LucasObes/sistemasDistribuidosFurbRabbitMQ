@@ -134,9 +134,13 @@ docker compose logs -f notificacao
 
 ### Envio de e-mail
 
-Cada um configura o próprio servidor SMTP no `.env` (`SMTP_HOST`, `SMTP_PORTA`, `SMTP_SEGURANCA`, `SMTP_USUARIO`, `SMTP_SENHA`, `SMTP_REMETENTE`). Com `SMTP_HOST` vazio, o e-mail não é enviado: o conteúdo só aparece no log.
+Por padrão o Compose sobe junto o **Mailpit**, um servidor SMTP de mentira que captura os e-mails em vez de entregá-los. Não precisa de conta nem de senha: os e-mails aparecem na caixa de entrada web em <http://localhost:8025>, com assunto, corpo e cabeçalhos. É o suficiente para demonstrar o envio.
+
+Para enviar de verdade, configure um SMTP no `.env` (`SMTP_HOST`, `SMTP_PORTA`, `SMTP_SEGURANCA`, `SMTP_USUARIO`, `SMTP_SENHA`, `SMTP_REMETENTE`); os valores do `.env` têm prioridade sobre o Mailpit. No Gmail, a `SMTP_SENHA` é uma senha de app, não a senha da conta.
 
 Destinatário: o campo `aluno.email` da mensagem, se o Serviço Acadêmico enviar; senão, o `EMAIL_DESTINATARIO_PADRAO` do `.env`.
+
+O Portal sempre envia o `aluno.email`, então o `EMAIL_DESTINATARIO_PADRAO` só entra em cena ao publicar a mensagem à mão. Para receber o e-mail do aluno de demonstração em um endereço real, use o `APP_DEMO_EMAIL` do `.env`: vazio, o portal manda `aluno@example.com`, que nunca entrega.
 
 Ao iniciar, o serviço testa o login no SMTP. Usuário ou senha errados, ou falha na criptografia, impedem o serviço de subir (o container fica reiniciando: veja o log).
 

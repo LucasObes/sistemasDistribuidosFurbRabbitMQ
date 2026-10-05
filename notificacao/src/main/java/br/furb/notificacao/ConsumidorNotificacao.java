@@ -18,7 +18,8 @@ public class ConsumidorNotificacao {
     private static final Map<String, String> MOTIVOS = Map.of(
             "SEM_VAGA", "sem vaga na turma",
             "CHOQUE_HORARIO", "choque de horário",
-            "PRE_REQUISITO", "pré-requisito não cumprido",
+            "PRE_REQUISITO_PENDENTE", "pré-requisito não cumprido",
+            "DISCIPLINA_REPETIDA", "disciplina já cursada ou já matriculada",
             "PENDENCIA_FINANCEIRA", "pendência financeira");
 
     private final Channel canal;

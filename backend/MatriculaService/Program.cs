@@ -9,8 +9,7 @@ var builder = Host.CreateApplicationBuilder(args);
 // As variáveis de ambiente (docker-compose / .env) sobrescrevem o appsettings.json
 builder.Services.Configure<RabbitMqOptions>(builder.Configuration.GetSection("RabbitMQ"));
 builder.Services.Configure<RabbitMqOptions>(builder.Configuration);
-builder.Services.Configure<AcademicoOptions>(builder.Configuration.GetSection("Academico"));
-builder.Services.Configure<AcademicoOptions>(builder.Configuration);
+
 
 // Banco in-memory: os dados vivem só enquanto o serviço roda.
 // Para trocar por um banco real, só esta linha muda.
