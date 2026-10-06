@@ -1,6 +1,7 @@
 <?php
 
 use yii\helpers\Html;
+use yii\helpers\Url;
 use yii\web\View;
 
 /**
@@ -9,8 +10,8 @@ use yii\web\View;
  */
 
 $this->title = 'Entrar';
-$matricula = Yii::$app->request->post('matricula');
-$matriculaValue = is_string($matricula) ? $matricula : '';
+$username = Yii::$app->request->post('usuario');
+$usernameValue = is_string($username) ? $username : '';
 ?>
 <div class="login-page">
     <section class="login-story">
@@ -42,16 +43,16 @@ $matriculaValue = is_string($matricula) ? $matricula : '';
                 <div class="flash error" role="alert"><?= Html::encode($error) ?></div>
             <?php endif; ?>
             <?= Html::beginForm(['site/login'], 'post', ['class' => 'login-form']) ?>
-                <label for="matricula">Número de matrícula</label>
+                <label for="usuario">Usuário</label>
                 <input
-                    id="matricula"
-                    name="matricula"
-                    inputmode="numeric"
+                    id="usuario"
+                    name="usuario"
                     autocomplete="username"
-                    value="<?= Html::encode($matriculaValue) ?>"
-                    placeholder="Informe sua matrícula"
+                    autocapitalize="none"
+                    value="<?= Html::encode($usernameValue) ?>"
+                    placeholder="Informe seu usuário"
                     required
-                    maxlength="20"
+                    maxlength="32"
                 >
                 <label for="password">Senha</label>
                 <input
@@ -67,10 +68,16 @@ $matriculaValue = is_string($matricula) ? $matricula : '';
                     Entrar no portal <span aria-hidden="true">→</span>
                 </button>
             <?= Html::endForm() ?>
+            <p class="auth-switch">
+                Ainda não tem acesso? <a href="<?= Url::to(['site/register']) ?>">Criar uma conta</a>
+            </p>
             <div class="demo-info">
                 <strong>Acesso de demonstração</strong>
-                <p>Matrícula: <code>2021000123</code><br>Senha padrão: <code>matricula123</code></p>
-                <small>Aluno e disciplinas são dados de exemplo.</small>
+                <p>Usuário: <code>2021000123</code><br>Senha padrão: <code>matricula123</code></p>
+                <small>
+                    Também existem <code>2021000999</code> (pendência financeira) e
+                    <code>2022000777</code> (calouro), com a mesma senha.
+                </small>
             </div>
         </div>
     </section>

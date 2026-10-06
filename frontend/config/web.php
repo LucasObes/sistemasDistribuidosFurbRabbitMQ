@@ -53,6 +53,7 @@ return [
                 'solicitar' => 'site/submit',
                 'solicitacoes' => 'site/history',
                 'protocolo/<protocolo:[A-Z0-9-]+>' => 'site/protocol',
+                'cadastro' => 'site/register',
                 'health' => 'site/health',
             ],
         ],

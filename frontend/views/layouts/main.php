@@ -61,7 +61,7 @@ $this->beginPage();
                     <p>Monte sua grade e acompanhe cada etapa pelo protocolo.</p>
                 </div>
                 <div class="sidebar-user">
-                    <span class="avatar">LO</span>
+                    <span class="avatar"><?= Html::encode(Yii::$app->user->identity->initials()) ?></span>
                     <div>
                         <strong><?= Html::encode(Yii::$app->user->identity->nome) ?></strong>
                         <small><?= Html::encode(Yii::$app->user->id) ?></small>
