@@ -1,6 +1,5 @@
 <?php
 
-use app\services\CatalogService;
 use app\services\RequestStoreService;
 use yii\helpers\Html;
 use yii\helpers\Url;
@@ -10,23 +9,14 @@ use yii\web\View;
  * @var View $this
  * @var array{id: int, token: string, protocolo: string, aluno: string, semestre: string,
  *     payload: string, status: string, resultado: ?string, criado_em: string} $request
+ * @var array<string, array{nome: string}> $catalog
  */
 
 $this->title = $request['protocolo'];
 $payload = json_decode($request['payload'], true);
 $result = $request['resultado'] ? json_decode($request['resultado'], true) : null;
 $pending = in_array($request['status'], ['ENVIO_PENDENTE', 'PUBLICACAO_INCERTA'], true);
-$catalog = CatalogService::all();
-$accepted = [];
-$rejected = [];
-
-foreach ($result['disciplinasEfetivadas'] ?? [] as $item) {
-    $accepted[$item['codigo'] . ':' . $item['turma']] = true;
-}
-
-foreach ($result['disciplinasRecusadas'] ?? [] as $item) {
-    $rejected[$item['codigo'] . ':' . $item['turma']] = $item['motivo'];
-}
+$outcomes = RequestStoreService::outcomes($request);
 
 if ($pending) {
     $statusIcon = '!';
@@ -80,24 +70,22 @@ if ($pending) {
             </thead>
             <tbody>
 
-                <?php foreach ($payload['disciplinas'] as $course) : ?>
-                    <?php
-                    $key = $course['codigo'] . ':' . $course['turma'];
-                    $courseDetails = $catalog[$key] ?? null;
-                    ?>
+                <?php foreach ($outcomes as $outcome) : ?>
+                    <?php $courseDetails = $catalog[$outcome['chave']] ?? null; ?>
                     <tr>
                         <td>
-                            <strong><?= Html::encode($courseDetails['nome'] ?? $course['codigo']) ?></strong>
-                            <small><?= Html::encode($course['codigo']) ?></small>
+                            <strong><?= Html::encode($courseDetails['nome'] ?? $outcome['codigo']) ?></strong>
+                            <small><?= Html::encode($outcome['codigo']) ?></small>
                         </td>
-                        <td><?= Html::encode($course['turma']) ?></td>
+                        <td><?= Html::encode($outcome['turma']) ?></td>
                         <td>
 
-                            <?php if (isset($accepted[$key])) : ?>
+                            <?php if ($outcome['situacao'] === 'EFETIVADA') : ?>
                                 <span class="badge efetivada">Efetivada</span>
-                            <?php elseif (isset($rejected[$key])) : ?>
+                            <?php elseif ($outcome['situacao'] === 'RECUSADA') : ?>
                                 <span class="badge rejeitada">Recusada</span>
-                                <small><?= Html::encode(RequestStoreService::reason($rejected[$key])) ?></small>
+                                <?php $reason = RequestStoreService::reason((string) $outcome['motivo']); ?>
+                                <small><?= Html::encode($reason) ?></small>
                             <?php else : ?>
                                 <span class="muted">
                                     <?= $pending ? 'Envio pendente' : 'Aguardando análise' ?>
