@@ -50,14 +50,18 @@ inicie o Docker Desktop ou o daemon Docker antes de continuar.
 | Porta no host | Uso |
 |---|---|
 | `8080` | Portal PHP |
+| `5080` | API do catálogo do Serviço Acadêmico (C#) |
+| `5081` | API do Serviço de Usuários (C#) |
 | `5672` | Conexão AMQP de aplicações externas |
+| `6379` | Redis (cache do catálogo e solicitações do portal) |
 | `15672` | Painel administrativo RabbitMQ |
 | `8025` | Caixa de entrada do Mailpit (e-mails do Serviço de Notificação) |
 
 As portas são publicadas apenas em `127.0.0.1`. Elas devem estar disponíveis; outro
 projeto ou serviço utilizando uma dessas portas impede a inicialização correspondente.
-O nome fixo do container `projeto-rabbitmq` também não pode estar ocupado por outro
-container independente.
+Os nomes fixos de container `projeto-rabbitmq`, `projeto-redis` e
+`projeto-matricula-service` e `projeto-usuario-service` também não podem estar
+ocupados por outros containers.
 
 ## Configurar o ambiente
 
@@ -76,18 +80,21 @@ Linux/WSL:
 test -f .env || cp .env.example .env
 ```
 
-Preencha os cinco campos obrigatórios com senhas próprias:
+Preencha os seis campos obrigatórios com senhas próprias:
 
-| Variável | Usuário RabbitMQ |
+| Variável | Uso |
 |---|---|
-| `RABBITMQ_ADMIN_PASSWORD` | `admin` |
-| `RABBITMQ_PORTAL_PASSWORD` | `portal` |
-| `RABBITMQ_ACADEMICO_PASSWORD` | `academico` |
-| `RABBITMQ_NOTIFICACAO_PASSWORD` | `notificacao` |
-| `RABBITMQ_RESULTADOS_PASSWORD` | `portal-resultados` |
+| `RABBITMQ_ADMIN_PASSWORD` | Usuário RabbitMQ `admin` |
+| `RABBITMQ_PORTAL_PASSWORD` | Usuário RabbitMQ `portal` |
+| `RABBITMQ_ACADEMICO_PASSWORD` | Usuário RabbitMQ `academico` |
+| `RABBITMQ_NOTIFICACAO_PASSWORD` | Usuário RabbitMQ `notificacao` |
+| `RABBITMQ_RESULTADOS_PASSWORD` | Usuário RabbitMQ `portal-resultados` |
+| `REDIS_PASSWORD` | Senha do Redis, usada pelo Serviço Acadêmico e pelo portal |
 
 Todas são necessárias porque a inicialização do broker configura os cinco usuários,
-mesmo quando os consumidores C# e Java não estão em execução. Utilize valores em
+mesmo quando os consumidores C# e Java não estão em execução. Com um `.env` criado
+antes da chegada do Redis, o `./scripts/subir.ps1` acrescenta o `REDIS_PASSWORD`
+que estiver faltando. Utilize valores em
 uma única linha; para senhas com caracteres interpretados pelo Compose, como `$`,
 use aspas simples no `.env`, por exemplo `RABBITMQ_PORTAL_PASSWORD='valor$literal'`.
 Veja as [regras de interpolação do Compose](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/).
@@ -96,8 +103,8 @@ O `.env` é ignorado pelo Git.
 | Configuração do portal | Valor inicial e comportamento |
 |---|---|
 | `APP_SEMESTER` | `2026/2`; formato `AAAA/1` ou `AAAA/2` |
-| `APP_DEMO_PASSWORD` | `matricula123`; senha do aluno `2021000123` |
-| `APP_DEMO_EMAIL` | Pode ficar vazia; vazia usa `aluno@example.com`, que nunca entrega. Preencha com um endereço real para receber o e-mail do Serviço de Notificação |
+| `APP_DEMO_PASSWORD` | `matricula123`; senha dos alunos de demonstração `2021000123`, `2021000999` e `2022000777`. Gravada pelo Serviço de Usuários só na criação do banco |
+| `APP_DEMO_EMAIL` | Pode ficar vazia; vazia usa `aluno@example.com`, que nunca entrega. Preencha com um endereço real para receber o e-mail do Serviço de Notificação. Também só vale na criação do banco de usuários; alunos cadastrados no portal usam o e-mail informado no cadastro |
 | `APP_COOKIE_KEY` | Pode ficar vazia; o entrypoint gera e persiste uma chave |
 
 Alterar o `.env` depois da inicialização exige recriar os containers para atualizar
@@ -115,15 +122,19 @@ docker compose logs --tail 100 frontend portal-results matricula-service notific
 
 `config --quiet` valida o Compose sem imprimir o ambiente resolvido com as senhas.
 A construção utiliza PHP 8.3/Apache e Composer 2. A imagem instala as extensões
-`intl`, `mbstring`, `pdo_sqlite`, `sockets` e `zip`. O RabbitMQ utiliza a imagem
-`4.3-management`; as políticas de retentativas foram configuradas para essa versão.
+`intl`, `mbstring`, `sockets` e `zip`; o Redis é acessado pelo Predis, em PHP puro.
+O RabbitMQ utiliza a imagem `4.3-management`; as políticas de retentativas foram
+configuradas para essa versão. O Redis usa `redis:7.4-alpine` com senha e AOF.
 
 Na primeira inicialização, o frontend executa `composer install`, usando o lockfile.
 Depois disso, reinstala quando a configuração das dependências muda. Aguarde o
-frontend e o RabbitMQ ficarem `healthy`. O consumidor `portal-results` deve ficar
-em execução e registrar `Acompanhando resultados de matrícula.` nos logs.
+frontend, o Redis e o RabbitMQ ficarem `healthy`. O consumidor `portal-results` deve
+ficar em execução e registrar `Acompanhando resultados de matrícula.` nos logs, e o
+`matricula-service` deve registrar `Banco SQLite criado` (ou `existente`) e
+`Catálogo carregado no Redis`.
 
-Acesse [o portal](http://localhost:8080/entrar) e
+Acesse [o portal](http://localhost:8080/entrar),
+[a API do catálogo](http://localhost:5080/api/turmas) e
 [o painel RabbitMQ](http://localhost:15672). Para conferir PHP e dependências:
 
 ```powershell
@@ -151,7 +162,8 @@ docker compose down
 docker compose up -d
 ```
 
-Esses comandos preservam os volumes de dependências, runtime/SQLite e RabbitMQ.
+Esses comandos preservam os volumes de dependências, runtime, RabbitMQ, Redis
+(`redis_data`) e o SQLite do Serviço Acadêmico (`matricula_data`).
 Não utilize `down -v` para atualizar o código: ele apaga esses dados.
 
 Se o Docker não conectar, verifique o daemon. Se houver conflito de portas, confira

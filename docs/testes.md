@@ -17,25 +17,52 @@ docker compose exec frontend php tests/permissions.php
 ```
 
 `cs` verifica PSR-12 e as convenções adicionais do projeto. Os testes exercitam
-autenticação, validação da grade, isolamento por aluno, idempotência, falhas de
-publicação, resultados integral/parcial/rejeitado e resolução das dependências.
-Utilizam SQLite em memória e um publicador controlado, sem criar matrículas no
-banco do portal. O teste de permissões utiliza o broker real e deve confirmar que
-o usuário `portal` não pode consumir notificações nem publicar resultados.
+autenticação, catálogo (inclusive com a API fora do ar), validação da grade,
+isolamento por aluno, idempotência, falhas de publicação, resultados
+integral/parcial/rejeitado e resolução das dependências. Utilizam uma API de
+catálogo simulada, um publicador controlado e o Redis real sob um prefixo
+aleatório apagado no fim, sem criar matrículas no portal. O teste de permissões
+utiliza o broker real e deve confirmar que o usuário `portal` não pode consumir
+notificações nem publicar resultados.
+
+O `testar` também chama `GET /api/turmas` no Serviço Acadêmico e confere que a
+lista não vem vazia, e cadastra um aluno novo (`teste-…`) no Serviço de Usuários,
+confere o login dele e o usa no fluxo de ponta a ponta. Assim o fluxo também
+exercita a consulta do Serviço Acadêmico ao Serviço de Usuários, e o resultado não
+depende das matrículas feitas antes.
 
 ## Teste manual do portal
 
 1. Abra [a tela de entrada](http://localhost:8080/entrar).
-2. Confira o erro de senha incorreta e depois entre com a matrícula `2021000123`
+2. Confira o erro de senha incorreta e depois entre com o usuário `2021000123`
    e a senha configurada em `APP_DEMO_PASSWORD` (padrão `matricula123`).
-3. Teste busca, filtros e resumo de créditos. Selecione duas disciplinas.
-4. Envie a solicitação e anote o protocolo. Confira-o no histórico.
-5. A situação deve ser **Em processamento** enquanto não houver resultado acadêmico.
+3. Confira que a grade semanal (segunda a sexta, 18:00 às 22:00) mostra as turmas,
+   os horários e as vagas da [API](http://localhost:5080/api/turmas). Teste busca,
+   filtros e resumo de créditos.
+4. Escolha `CCP0031 A`: `CCP0040 A` (mesmo horário) e `CCP0031 B` (mesma
+   disciplina) ficam bloqueadas, com o motivo no card. Desmarque e elas voltam.
+5. Envie a solicitação e anote o protocolo. Em **Minhas solicitações**, clique em
+   **Ver turmas**: cada turma aparece como efetivada, recusada (com o motivo) ou
+   aguardando análise.
+6. Enquanto não houver resultado acadêmico, a situação deve ser **Em processamento**.
+
+## Cadastro e limite de vagas
+
+1. Saia da conta e abra [Criar uma conta](http://localhost:8080/cadastro).
+2. Tente um usuário já existente, como `2021000123`: o erro aparece e os campos são
+   mantidos. Tente uma senha com menos de 6 caracteres ou uma confirmação diferente.
+3. Cadastre um aluno válido. O portal entra direto e mostra a matrícula gerada
+   (`2026…`) na mensagem de boas-vindas e na barra lateral.
+4. Peça uma turma sem pré-requisito, como `CCP0028 A`. No log do
+   `matricula-service` aparece `registrado a partir do Serviço de Usuários`.
+5. Repita com outros alunos (numa janela anônima, ou saindo e cadastrando o
+   próximo) até a turma lotar. Os pedidos seguintes saem **Rejeitada** · `SEM_VAGA`,
+   e o card da turma passa a mostrar **Turma lotada**.
 
 ## Fluxo real com o simulador acadêmico
 
 O simulador substitui o C# apenas neste teste. Ele utiliza mensagens reais e grava
-um resultado no banco do portal. O `matricula-service` consome a mesma fila
+um resultado no Redis do portal. O `matricula-service` consome a mesma fila
 `matricula.solicitacoes`, então os dois disputariam a solicitação. Pare o C# antes:
 
 ```powershell
@@ -60,10 +87,12 @@ Atualize a página do protocolo. Com duas disciplinas, o resultado esperado é
 recusadas por falta de vagas. Com uma disciplina, o resultado é integral. O
 simulador não produz rejeição total; esse estado é coberto nos testes em memória.
 
-Também é possível gerar uma solicitação de duas disciplinas pelo terminal:
+Também é possível gerar uma solicitação de duas disciplinas pelo terminal, para o
+aluno de demonstração ou para a matrícula informada:
 
 ```powershell
 docker compose exec frontend php tests/broker.php --demo-request
+docker compose exec frontend php tests/broker.php --demo-request 2026000004
 ```
 
 Esse comando imprime o protocolo e cria dados reais de demonstração. Utilize-o
@@ -116,5 +145,6 @@ docker compose logs -f portal-results
 docker compose restart
 ```
 
-Entre novamente e confira se o protocolo e o resultado continuam no histórico.
+Entre novamente e confira se o protocolo e o resultado continuam no histórico
+(Redis com AOF) e se as vagas da API continuam descontadas (SQLite do C#).
 Mensagens pendentes também devem permanecer nas filas. Não use `down -v` nesse teste.

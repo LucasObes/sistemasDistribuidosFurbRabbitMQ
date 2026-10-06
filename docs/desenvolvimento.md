@@ -10,6 +10,7 @@ própria: [Serviço Acadêmico C#](../backend/MatriculaService/README.md) e
 |---|---|
 | `frontend/` | Portal de Matrícula e consumidor de resultados (PHP/Yii2) |
 | `backend/MatriculaService/` | Serviço Acadêmico (C#/.NET) |
+| `backend/UsuarioService/` | Serviço de Usuários (C#/.NET) |
 | `notificacao/` | Serviço de Notificação (Java) |
 | `rabbitmq/` | Topologia, políticas e inicialização do broker |
 | `scripts/` | `subir` e `testar`, nas versões PowerShell e shell |
@@ -32,12 +33,19 @@ Arquivos e classes em `services/` usam o sufixo `Service`:
 
 | Serviço | Responsabilidade |
 |---|---|
-| `CatalogService` | Catálogo de demonstração e validação da seleção |
+| `AcademicApiService` | Interface da consulta ao catálogo do Serviço Acadêmico |
+| `HttpAcademicApiService` | `GET /api/turmas` na API C# (`ACADEMICO_API_URL`) |
+| `UserApiService` | Interface do cadastro, login e consulta de alunos no Serviço de Usuários |
+| `HttpUserApiService` | Chamadas à API C# de usuários (`USUARIOS_API_URL`) |
+| `JsonHttpService` | Requisição HTTP com JSON usada pelos dois clientes acima |
+| `CatalogService` | Catálogo vindo da API, formatado para as telas, e validação da seleção (inclusive choque de horário e duas turmas da mesma disciplina); guarda a última resposta para quando a API cair |
+| `WeekScheduleService` | Grade semanal da tela de matrícula: posição de cada turma nas faixas de horário, raias para turmas sobrepostas e a regra de choque |
 | `BrokerService` | Construção da conexão AMQP a partir do ambiente |
+| `RedisService` | Construção do cliente Redis (Predis) a partir do ambiente |
 | `PublisherService` | Interface do publicador de solicitações |
 | `RabbitPublisherService` | Publicação com confirmação e verificação de retorno |
-| `RequestStoreService` | Protocolos e projeção de resultados em SQLite |
-| `EnrollmentService` | Reserva, publicação e reenvio idempotente |
+| `RequestStoreService` | Protocolos e projeção de resultados no Redis |
+| `EnrollmentService` | Validação no catálogo, reserva, publicação e reenvio idempotente |
 
 Os nomes de arquivo correspondem aos nomes de classe/interface, conforme o
 autoload PSR-4 `app\` do Composer. PHP e Composer executam dentro do Docker.
@@ -45,18 +53,22 @@ autoload PSR-4 `app\` do Composer. PHP e Composer executam dentro do Docker.
 ## Injeção de dependência
 
 `bootstrap/InjecaoDependenciaBootstrap.php` implementa `BootstrapInterface` e é
-carregado por `config/web.php` e `config/console.php`. Registra `RequestStoreService`,
-`EnrollmentService` e o vínculo `PublisherService` → `RabbitPublisherService` com
-`Yii::$container->set()`.
+carregado por `config/web.php` e `config/console.php`. Registra o cliente Redis
+(`Predis\ClientInterface`, um por processo), `CatalogService`, `RequestStoreService`,
+`EnrollmentService` e os vínculos `AcademicApiService` → `HttpAcademicApiService`,
+`UserApiService` → `HttpUserApiService` e `PublisherService` → `RabbitPublisherService`
+com `Yii::$container`. O modelo `User` busca o `UserApiService` no container para
+login e para recuperar a identidade quando ela não está na sessão.
 
 Os controllers recebem serviços pelo construtor. `EnrollmentService` recebe o
-repositório e a interface do publicador; os testes podem substituir os registros
-por objetos em memória. O registro não abre uma conexão AMQP antecipadamente.
+repositório, o catálogo e a interface do publicador; os testes podem substituir os
+registros por objetos em memória. O registro não abre conexão AMQP nem Redis
+antecipadamente: o Predis só conecta no primeiro comando.
 Veja a [documentação do container Yii](https://www.yiiframework.com/doc/guide/2.0/en/concept-di-container).
 
 ## Views e padrões
 
-As seis views documentam com `@var` os parâmetros recebidos e o objeto `View`.
+As oito views (incluindo o parcial `_course-card.php`) documentam com `@var` os parâmetros recebidos e o objeto `View`.
 O HTML usa quatro espaços de indentação e atributos longos em linhas separadas.
 A interface utiliza CSS e JavaScript próprios, sem o framework visual Bootstrap.
 O bootstrap de inicialização do Yii registra serviços e tem outra finalidade.
@@ -95,9 +107,11 @@ reinicie-o para carregar o código atualizado:
 docker compose restart portal-results
 ```
 
-Dependências, runtime/SQLite e dados RabbitMQ usam volumes persistentes. SQLite
-armazena apenas solicitações, protocolos e resultados do portal; o banco e as regras
-acadêmicas são responsabilidade do C#. O ACK de resultados ocorre após a gravação.
+Dependências, runtime, Redis e dados RabbitMQ usam volumes persistentes. O portal
+não tem banco próprio: o Redis (banco 1, com AOF) guarda apenas solicitações,
+protocolos e resultados do portal, além da última cópia do catálogo recebida da
+API. Catálogo, vagas e regras acadêmicas são responsabilidade do C#, em SQLite.
+O ACK de resultados ocorre após a gravação.
 
 As páginas de contato/sobre, CAPTCHA, Gii, Debug, Faker e demais exemplos do template
 Yii foram removidos. A estrutura do framework, o bootstrap de console e a licença

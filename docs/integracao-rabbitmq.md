@@ -53,7 +53,9 @@ O C# deve publicar o resultado com o mesmo protocolo, semestre e matrícula:
 
 `efetivadoEm` e `solicitadoEm` seguem `yyyy-MM-ddTHH:mm:sszzz`, **sem fração de segundo**: o consumidor do Portal valida com `/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})$/D` e rejeita qualquer outra forma. A serialização padrão do .NET inclui a fração e seria recusada; por isso o C# usa um conversor próprio e o container define `TZ=America/Sao_Paulo`.
 
-Use `matricula.efetivada` se pelo menos uma disciplina foi aceita. Para rejeição total, use `matricula.rejeitada`, lista de efetivadas vazia e todas as disciplinas em `disciplinasRecusadas`, com `motivo` não vazio. Resultados parciais devem listar todas as disciplinas, cada uma exatamente uma vez. O Portal classifica o resultado como integral, parcial ou rejeitado.
+Use `matricula.efetivada` se pelo menos uma disciplina foi aceita. Para rejeição total, use `matricula.rejeitada`, lista de efetivadas vazia e todas as disciplinas em `disciplinasRecusadas`, com `motivo` não vazio (`SEM_VAGA`, `PRE_REQUISITO_PENDENTE`, `CHOQUE_HORARIO`, `DISCIPLINA_REPETIDA`, `PENDENCIA_FINANCEIRA` ou `TURMA_INEXISTENTE`). Resultados parciais devem listar todas as disciplinas, cada uma exatamente uma vez. O Portal classifica o resultado como integral, parcial ou rejeitado.
+
+Os códigos de disciplina e turma da solicitação vêm do catálogo do Serviço Acadêmico: o Portal monta a tela com `GET /api/turmas` e só aceita as turmas devolvidas ali. Essa consulta é HTTP síncrona; a mensageria continua responsável apenas pela efetivação da matrícula.
 
 O consumidor do Portal envia mensagens inválidas à DLQ usando `basic.reject` com `requeue=false`. Em falhas transitórias, usa `basic.reject` com `requeue=true`: o RabbitMQ 4.3 incrementa a contagem de falhas e aplica a policy de retentativas e DLQ. Não há republicação pelo consumidor. `basic.nack` não incrementa essa contagem no RabbitMQ 4.3 e não deve ser usado para indicar falhas de processamento. Veja a [documentação de filas quorum](https://www.rabbitmq.com/docs/quorum-queues#poison-message-handling).
 
