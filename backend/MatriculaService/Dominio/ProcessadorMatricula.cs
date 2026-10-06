@@ -1,6 +1,8 @@
 ﻿using System.Text.Json;
+using MatriculaService.Catalogo;
 using MatriculaService.Dados;
 using MatriculaService.Mensageria;
+using MatriculaService.Usuarios;
 using Microsoft.EntityFrameworkCore;
 
 namespace MatriculaService.Dominio;
@@ -13,6 +15,8 @@ public sealed record ResultadoProcessamento(MatriculaResultado Resultado, bool J
 /// </summary>
 public sealed class ProcessadorMatricula(
     AcademicoDbContext db,
+    CatalogoAcademico catalogo,
+    UsuariosClient usuarios,
     ILogger<ProcessadorMatricula> logger)
 {
     public async Task<ResultadoProcessamento> ProcessarAsync(MatriculaSolicitada msg, CancellationToken ct)
@@ -34,24 +38,19 @@ public sealed class ProcessadorMatricula(
 
         var aluno = await db.Alunos
             .Include(a => a.Historico)
-            .FirstOrDefaultAsync(a => a.Matricula == msg.Aluno.Matricula, ct);
-
-        if (aluno is null)
-        {
-            // Aluno inexistente não se resolve com nova tentativa: vai para a DLQ.
-            throw new MensagemInvalidaException(
-                $"Aluno {msg.Aluno.Matricula} não encontrado (protocolo {msg.Protocolo})");
-        }
+            .FirstOrDefaultAsync(a => a.Matricula == msg.Aluno.Matricula, ct)
+            ?? await CriarAlunoAsync(msg, ct);
 
         var efetivadas = new List<DisciplinaSolicitada>();
         var recusadas = new List<DisciplinaRecusada>();
+        var alteradas = new List<Turma>();
 
         if (aluno.PendenciaFinanceira)
         {
             recusadas.AddRange(msg.Disciplinas.Select(d =>
                 new DisciplinaRecusada(d.Codigo, d.Turma, MotivoRecusa.PendenciaFinanceira)));
 
-            return await GravarAsync(msg, efetivadas, recusadas, ct);
+            return await GravarAsync(msg, efetivadas, recusadas, alteradas, ct);
         }
 
         var concluidas = aluno.Historico.Select(h => h.DisciplinaCodigo).ToHashSet();
@@ -64,7 +63,18 @@ public sealed class ProcessadorMatricula(
 
         foreach (var pedida in msg.Disciplinas)
         {
-            var turma = await ObterOuCriarTurmaAsync(pedida, msg.Semestre, ct);
+            // O catálogo é deste serviço: turma que não existe é recusada, não criada.
+            var turma = await db.Turmas.FirstOrDefaultAsync(
+                t => t.DisciplinaCodigo == pedida.Codigo
+                     && t.Codigo == pedida.Turma
+                     && t.Semestre == msg.Semestre,
+                ct);
+
+            if (turma is null)
+            {
+                recusadas.Add(new DisciplinaRecusada(pedida.Codigo, pedida.Turma, MotivoRecusa.TurmaInexistente));
+                continue;
+            }
 
             if (grade.Any(t => t.DisciplinaCodigo == pedida.Codigo))
             {
@@ -97,6 +107,7 @@ public sealed class ProcessadorMatricula(
 
             turma.Ocupadas++;
             grade.Add(turma);
+            alteradas.Add(turma);
             efetivadas.Add(pedida);
 
             db.Matriculas.Add(new MatriculaRealizada
@@ -104,67 +115,43 @@ public sealed class ProcessadorMatricula(
                 Protocolo = msg.Protocolo,
                 AlunoMatricula = aluno.Matricula,
                 Semestre = msg.Semestre,
-                // Navegação em vez de TurmaId: a turma recém-criada ainda não tem Id gerado
-                Turma = turma,
+                TurmaId = turma.Id,
                 EfetivadaEm = DateTimeOffset.Now
             });
         }
 
-        return await GravarAsync(msg, efetivadas, recusadas, ct);
+        return await GravarAsync(msg, efetivadas, recusadas, alteradas, ct);
     }
 
     /// <summary>
-    /// A disciplina é dado do Portal, não do catálogo local: o que não existe é criado
-    /// em vez de recusado. A turma nova entra sem horário (a mensagem não informa),
-    /// então ela não participa da regra de choque de horário.
+    /// Primeira solicitação de um aluno cadastrado pelo portal: a identidade é do Serviço
+    /// de Usuários, e aqui nasce só o registro acadêmico (sem histórico e sem pendência).
+    /// Ele é gravado na mesma transação da matrícula.
     /// </summary>
-    private async Task<Turma> ObterOuCriarTurmaAsync(
-        DisciplinaSolicitada pedida, string semestre, CancellationToken ct)
+    private async Task<Aluno> CriarAlunoAsync(MatriculaSolicitada msg, CancellationToken ct)
     {
-        var turma = await db.Turmas.FirstOrDefaultAsync(
-            t => t.DisciplinaCodigo == pedida.Codigo
-                 && t.Codigo == pedida.Turma
-                 && t.Semestre == semestre,
-            ct);
+        // HttpRequestException (serviço fora do ar) sobe como falha transitória: o
+        // consumidor devolve a mensagem para a fila e o broker tenta de novo.
+        var usuario = await usuarios.BuscarAsync(msg.Aluno.Matricula, ct)
+            // Aluno inexistente não se resolve com nova tentativa: vai para a DLQ.
+            ?? throw new MensagemInvalidaException(
+                $"Aluno {msg.Aluno.Matricula} não encontrado (protocolo {msg.Protocolo})");
 
-        if (turma is not null) return turma;
-
-        var disciplina = await db.Disciplinas.FirstOrDefaultAsync(d => d.Codigo == pedida.Codigo, ct);
-
-        if (disciplina is null)
-        {
-            disciplina = new Disciplina
-            {
-                Codigo = pedida.Codigo,
-                Nome = pedida.Codigo, // nome oficial não vem na mensagem
-                CriadaPelaSolicitacao = true
-            };
-            db.Disciplinas.Add(disciplina);
-
-            logger.LogInformation("Disciplina {Codigo} criada a partir da solicitação", pedida.Codigo);
-        }
-
-        turma = new Turma
-        {
-            DisciplinaCodigo = pedida.Codigo,
-            Codigo = pedida.Turma,
-            Semestre = semestre,
-            Ocupadas = 0,
-            CriadaPelaSolicitacao = true
-        };
-        db.Turmas.Add(turma);
+        var aluno = new Aluno { Matricula = usuario.Matricula, Nome = usuario.Nome, Curso = usuario.Curso };
+        db.Alunos.Add(aluno);
 
         logger.LogInformation(
-            "Turma {Disciplina} {Turma} de {Semestre} criada a partir da solicitação com {Vagas} vagas",
-            pedida.Codigo, pedida.Turma, semestre, Turma.VagasPorTurma);
+            "Aluno {Matricula} ({Usuario}) registrado a partir do Serviço de Usuários",
+            usuario.Matricula, usuario.Usuario);
 
-        return turma;
+        return aluno;
     }
 
     private async Task<ResultadoProcessamento> GravarAsync(
         MatriculaSolicitada msg,
         List<DisciplinaSolicitada> efetivadas,
         List<DisciplinaRecusada> recusadas,
+        List<Turma> alteradas,
         CancellationToken ct)
     {
         var resultado = new MatriculaResultado(
@@ -184,6 +171,9 @@ public sealed class ProcessadorMatricula(
         });
 
         await db.SaveChangesAsync(ct);
+
+        // Só depois do commit: o Redis é cópia de leitura, a verdade das vagas é o SQLite.
+        await catalogo.AtualizarVagasAsync(msg.Semestre, alteradas, ct);
 
         logger.LogInformation(
             "Protocolo {Protocolo}: {Efetivadas} efetivada(s), {Recusadas} recusada(s)",

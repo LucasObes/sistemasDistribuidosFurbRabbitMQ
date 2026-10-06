@@ -1,11 +1,16 @@
 # Serviço Acadêmico (C#)
 
-Consumidor **e** produtor. Lê as solicitações de matrícula da fila
-`matricula.solicitacoes`, aplica as regras acadêmicas e publica o resultado em
-`matricula.efetivada` ou `matricula.rejeitada`.
+Dono do catálogo acadêmico e das regras de matrícula. Faz três papéis:
 
-É um Worker Service do .NET — **não expõe nenhuma porta HTTP**. Toda a entrada e
-saída passa pelo RabbitMQ.
+- **API HTTP** consultada pelo Portal para listar disciplinas, turmas e vagas. É a
+  parte síncrona do sistema (seção 1.2 do documento: a listagem das turmas continua
+  síncrona; só a efetivação da matrícula passa pela mensageria);
+- **consumidor** da fila `matricula.solicitacoes`: aplica as regras acadêmicas e
+  grava a matrícula;
+- **produtor** do resultado em `matricula.efetivada` ou `matricula.rejeitada`.
+
+É uma aplicação ASP.NET Core (minimal API) com o consumidor RabbitMQ rodando como
+`BackgroundService` no mesmo processo.
 
 Veja o [README do projeto](../../README.md) para a visão geral e os contratos das
 mensagens.
@@ -19,16 +24,83 @@ docker compose up -d --build matricula-service
 docker compose logs -f matricula-service
 ```
 
-Fora do Docker, com o .NET 10 SDK instalado e o broker no ar:
+A API fica em <http://localhost:5080> e a especificação OpenAPI em
+<http://localhost:5080/openapi/v1.json>.
+
+Fora do Docker, com o .NET 10 SDK instalado e o broker e o Redis no ar:
 
 ```powershell
 cd backend/MatriculaService
 $env:RABBITMQ_PASSWORD = '<senha do academico no .env>'
+$env:REDIS_PASSWORD = '<REDIS_PASSWORD do .env>'
 dotnet run
 ```
 
-Sem Docker o host padrão é `localhost`; dentro do Compose a variável
-`RABBITMQ_HOST=rabbitmq` sobrepõe o `appsettings.json`.
+Sem Docker, a API escuta em `http://localhost:5080`, o broker e o Redis são
+procurados em `localhost` e o banco é criado em `data/academico.db`. Dentro do
+Compose, as variáveis de ambiente sobrepõem o `appsettings.json`.
+
+## API
+
+| Método e rota | Retorno |
+|---|---|
+| `GET /api/disciplinas` | Todas as disciplinas, com créditos, área e pré-requisitos |
+| `GET /api/disciplinas/{codigo}?semestre=2026/2` | Uma disciplina e as turmas dela no semestre (`404` se não existir) |
+| `GET /api/turmas?semestre=2026/2` | Turmas do semestre, com horário, vagas e vagas disponíveis |
+| `GET /api/turmas/{disciplina}/{turma}?semestre=2026/2` | Uma turma (`404` se não existir) |
+| `GET /health` | `{"status":"ok"}` |
+
+Sem `semestre`, vale `2026/2`. Exemplo de turma:
+
+```json
+{
+  "disciplina": "CCP0031",
+  "nome": "Sistemas Distribuídos",
+  "turma": "A",
+  "semestre": "2026/2",
+  "creditos": 4,
+  "area": "Computação",
+  "preRequisitos": ["CCP0021"],
+  "diaSemana": "Monday",
+  "horaInicio": "18:00",
+  "horaFim": "20:00",
+  "vagas": 10,
+  "ocupadas": 8,
+  "vagasDisponiveis": 2,
+  "chave": "CCP0031:A"
+}
+```
+
+`chave` é o valor que o Portal usa no formulário. As vagas exibidas são
+informativas: quem decide se há vaga é a regra `SEM_VAGA`, aplicada no consumo da
+mensagem.
+
+## Persistência: SQLite e Redis
+
+| Onde | O que guarda | Papel |
+|---|---|---|
+| **SQLite** (`/app/data/academico.db`, volume `matricula_data`) | Disciplinas, pré-requisitos, turmas e vagas ocupadas, alunos e histórico, matrículas, protocolos processados | Fonte da verdade |
+| **Redis** (banco `0`) | `academico:disciplinas`, `academico:turmas:{semestre}` (JSON) e `academico:vagas:{semestre}` (hash `CCP0031:A` → ocupadas) | Cópia de leitura para a API |
+
+O banco é criado na primeira subida (`EnsureCreated`, sem migrations) e recebe a
+carga de demonstração. Nas subidas seguintes ele já existe e só o cache é
+reconstruído. Mudou uma entidade? Apague o volume com `docker compose down -v`
+para o banco ser recriado.
+
+O cache do Redis:
+
+- é reconstruído do SQLite em toda subida;
+- tem as vagas atualizadas logo depois que cada matrícula é gravada no SQLite. As
+  vagas ficam num hash separado, então a matrícula atualiza só um campo e não
+  reescreve o catálogo;
+- tem TTL de `REDIS_CACHE_TTL_SEGUNDOS` (padrão 600 s); quando expira, a próxima
+  consulta recarrega do SQLite;
+- é opcional. Com o Redis fora do ar, a API responde direto do SQLite e as
+  matrículas continuam sendo processadas. Quando ele volta, o cache inteiro é
+  reconstruído, porque as vagas mudaram enquanto ele esteve fora.
+
+A regra de vaga **nunca** usa o Redis: ela lê e grava a turma no SQLite, na mesma
+transação da matrícula.
 
 ## Regras de matrícula
 
@@ -37,57 +109,82 @@ determina o motivo da recusa:
 
 | # | Regra | Motivo |
 |---|---|---|
-| 0 | Aluno com pendência financeira | `PENDENCIA_FINANCEIRA` — recusa a solicitação inteira |
-| 1 | Já matriculado nessa disciplina no semestre | `DISCIPLINA_REPETIDA` |
-| 2 | Pré-requisito ausente no histórico | `PRE_REQUISITO_PENDENTE` |
-| 3 | Horário conflita com outra disciplina já aceita | `CHOQUE_HORARIO` |
-| 4 | Turma sem vaga | `SEM_VAGA` |
+| 0 | Aluno com pendência financeira | `PENDENCIA_FINANCEIRA`: recusa a solicitação inteira |
+| 1 | Disciplina ou turma não oferecida no semestre | `TURMA_INEXISTENTE` |
+| 2 | Já matriculado nessa disciplina no semestre | `DISCIPLINA_REPETIDA` |
+| 3 | Pré-requisito ausente no histórico | `PRE_REQUISITO_PENDENTE` |
+| 4 | Horário conflita com outra disciplina já aceita | `CHOQUE_HORARIO` |
+| 5 | Turma sem vaga | `SEM_VAGA` |
 
 Aceitou pelo menos uma disciplina → `matricula.efetivada`. Nenhuma →
 `matricula.rejeitada`. A ordem importa: `CCP0040` falha por pré-requisito antes
 de ser testada contra o horário, mesmo chocando com `CCP0031 A`.
 
-### Turmas desconhecidas
+O catálogo é deste serviço: o Portal só oferece as turmas que a API devolve, e uma
+turma desconhecida que chegue por mensagem é recusada com `TURMA_INEXISTENTE`.
 
-O catálogo oficial é do Portal. Quando chega uma disciplina ou turma que o serviço
-não conhece, ele **cria** o registro em vez de recusar. A turma nasce com
-`Turma.VagasPorTurma` vagas e sem horário — e turma sem horário nunca gera choque,
-porque não há informação para comparar.
+### Alunos novos
 
-O catálogo interno de [`Dados/DadosIniciais.cs`](Dados/DadosIniciais.cs) é
-complementar: guarda o que a mensagem não traz, ou seja, pré-requisitos e horários.
+A identidade do aluno é do [Serviço de Usuários](../UsuarioService/README.md).
+Quando chega a primeira solicitação de uma matrícula que este serviço não conhece,
+ele consulta `GET /api/usuarios/{matricula}` lá e cria o registro acadêmico, sem
+histórico e sem pendência, na mesma transação da matrícula:
+
+| Resposta do Serviço de Usuários | O que acontece com a mensagem |
+|---|---|
+| `200` | O aluno é criado e as regras são aplicadas normalmente |
+| `404` | Mensagem inválida: `reject` sem requeue, vai para a `matricula.dlq` |
+| Fora do ar ou erro | Falha transitória: `reject` com requeue, o broker tenta de novo (5, 10 e 15 s) |
+
+Sem histórico, um aluno novo só consegue disciplinas sem pré-requisito
+(`CCP0021`, `MAT0030`, `CCP0028` e `HUM0012`). Para testar o limite de vagas, cadastre
+vários alunos no portal e peça a mesma turma.
 
 ## Dados de demonstração
 
-Banco **in-memory**: recriado do zero a cada inicialização.
+Carregados em [`Dados/DadosIniciais.cs`](Dados/DadosIniciais.cs) quando o banco é
+criado. Os três alunos têm login no Serviço de Usuários (usuário = matrícula,
+senha `APP_DEMO_PASSWORD`); os cadastrados pelo portal entram aqui na primeira
+solicitação.
 
 | Aluno | Matrícula | Situação |
 |---|---|---|
-| Ana Souza | `2021000123` | Regular. Histórico: `CCP0021`, `MAT0030`. É o aluno do portal |
-| Bruno Lima | `2021000999` | Pendência financeira — tudo é recusado |
-| Carla Dias | `2022000777` | Calouro sem histórico — recusado por pré-requisito |
+| Ana Souza | `2021000123` | Regular. Histórico: `CCP0021`, `MAT0030` |
+| Bruno Lima | `2021000999` | Pendência financeira: tudo é recusado |
+| Carla Dias | `2022000777` | Calouro sem histórico: recusado por pré-requisito |
 
-| Disciplina | Pré-requisito | Turmas (ocupadas de 10) |
-|---|---|---|
-| `CCP0021` Redes de Computadores | — | A · 0 · qua 19:00–20:40 |
-| `MAT0030` Cálculo A | — | A · 0 · qua 19:00–20:40 |
-| `CCP0031` Sistemas Distribuídos | `CCP0021` | A · 8 · seg 19:00 · · B · **10 (lotada)** · ter 19:00 |
-| `MAT0045` Cálculo B | `MAT0030` | A · 5 · seg 20:50 · · B · **10 (lotada)** · ter 20:50 |
-| `CCP0040` Compiladores | `CCP0031` | A · 0 · seg 19:00–20:40 |
+| Disciplina | Área · créditos | Pré-requisito | Turmas (ocupadas de 10) |
+|---|---|---|---|
+| `CCP0021` Redes de Computadores | Computação · 4 | — | A · 0 · qua 19:00–21:00 |
+| `MAT0030` Cálculo A | Matemática · 4 | — | A · 0 · qua 19:00–21:00 |
+| `CCP0031` Sistemas Distribuídos | Computação · 4 | `CCP0021` | A · 8 · seg 18:00–20:00 · · B · **10 (lotada)** · ter 18:00–20:00 |
+| `MAT0045` Cálculo B | Matemática · 4 | `MAT0030` | A · 5 · seg 20:00–22:00 · · B · **10 (lotada)** · ter 20:00–22:00 |
+| `CCP0040` Compiladores | Computação · 4 | `CCP0031` | A · 0 · seg 18:00–20:00 |
+| `CCP0028` Banco de Dados II | Computação · 4 | — | A · 3 · qui 19:00–22:00 |
+| `HUM0012` Ética e Cidadania | Formação geral · 2 | — | A · 0 · sex 18:00–20:00 |
 
-`CCP0021 A` e `MAT0030 A` ocupam o mesmo horário de propósito: pedir as duas na
-mesma solicitação demonstra o `CHOQUE_HORARIO`.
+Todos os horários são em horas cheias, de segunda a sexta entre 18:00 e 22:00: é a
+grade semanal que o portal desenha. Uma turma fora disso (sábado, outro horário ou
+sem horário) aparece no portal numa lista à parte, abaixo da grade.
 
-O limite de 10 vagas é a constante `Turma.VagasPorTurma` em
-[`Dominio/Entidades.cs`](Dominio/Entidades.cs) e vale para toda turma, inclusive
-as criadas em tempo de execução.
+`CCP0021 A` e `MAT0030 A` ocupam o mesmo horário de propósito, para demonstrar o
+`CHOQUE_HORARIO`. O portal não deixa pedir as duas juntas; o choque aparece quando
+uma é pedida depois que a outra já foi efetivada, porque a regra compara com toda a
+grade do aluno no semestre.
+
+Os dados de demonstração só são gravados na criação do banco. Se o volume
+`matricula_data` vier de uma versão anterior, com outros horários, recrie-o com
+`docker compose down -v` (ou apague só esse volume).
+
+Cada turma tem a própria capacidade (`Turma.Vagas`); as de demonstração nascem com
+`Turma.VagasPorTurma` = 10, constante em [`Dominio/Entidades.cs`](Dominio/Entidades.cs).
 
 ## Mensageria
 
 | Comportamento | Onde |
 |---|---|
 | Ack manual, só depois de gravar | [`Mensageria/ConsumidorSolicitacoes.cs`](Mensageria/ConsumidorSolicitacoes.cs) |
-| `BasicRejectAsync` — nunca `nack` | idem |
+| `BasicRejectAsync`, nunca `nack` | idem |
 | Publisher confirms + `mandatory` com `BasicReturnAsync` | [`Mensageria/PublicadorEventos.cs`](Mensageria/PublicadorEventos.cs) |
 | Reconexão automática | [`Configuracao/RabbitMqConnection.cs`](Configuracao/RabbitMqConnection.cs) |
 | Nomes de exchanges e routing keys (só constantes) | [`Mensageria/Topologia.cs`](Mensageria/Topologia.cs) |
@@ -121,24 +218,38 @@ Variáveis de ambiente, definidas no `docker-compose.yml`:
 | `RABBITMQ_PORT` | `5672` |
 | `RABBITMQ_VHOST` | `matricula` |
 | `RABBITMQ_USER` | `academico` |
-| `RABBITMQ_PASSWORD` | — obrigatória |
+| `RABBITMQ_PASSWORD` | obrigatória |
 | `RABBITMQ_PREFETCH` | `10` |
+| `REDIS_HOST` | `localhost` (`redis` no Compose) |
+| `REDIS_PORT` | `6379` |
+| `REDIS_PASSWORD` | `REDIS_PASSWORD` do `.env` |
+| `REDIS_DATABASE` | `0` |
+| `REDIS_CACHE_TTL_SEGUNDOS` | `600` |
+| `USUARIOS_API_URL` | `http://localhost:5081` (`http://usuario-service:8080` no Compose) |
+| `ConnectionStrings__Academico` | `Data Source=data/academico.db` (`/app/data/academico.db` no Compose) |
 | `TZ` | `America/Sao_Paulo` |
+
+No Compose a API escuta na porta `8080` do container, publicada em
+`127.0.0.1:5080`. O portal a acessa pela rede interna em `http://matricula-service:8080`.
 
 ## Estrutura
 
 | Caminho | Responsabilidade |
 |---|---|
-| `Program.cs` | Host, injeção de dependência e registro dos serviços |
-| `Configuracao/` | Opções e conexão com o broker |
-| `Dados/` | `DbContext` e carga inicial |
+| `Program.cs` | Host web, injeção de dependência, endpoints e serviços em segundo plano |
+| `Api/` | Endpoints HTTP do catálogo |
+| `Catalogo/` | Leitura do catálogo com cache no Redis e os DTOs da API |
+| `Configuracao/` | Opções e conexões com o broker e o Redis |
+| `Dados/` | `DbContext` do SQLite, criação do banco e carga inicial |
 | `Dominio/` | Entidades e as regras de matrícula |
 | `Mensageria/` | Consumidor, publicador, contratos e constantes de topologia |
+| `Usuarios/` | Cliente HTTP do Serviço de Usuários |
 
 ## Verificar
 
 ```powershell
 dotnet build backend/MatriculaService
+curl http://localhost:5080/api/turmas
 ```
 
 O comportamento de ponta a ponta é verificado pelo

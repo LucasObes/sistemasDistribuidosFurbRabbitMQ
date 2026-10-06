@@ -20,7 +20,8 @@ public class ConsumidorNotificacao {
             "CHOQUE_HORARIO", "choque de horário",
             "PRE_REQUISITO_PENDENTE", "pré-requisito não cumprido",
             "DISCIPLINA_REPETIDA", "disciplina já cursada ou já matriculada",
-            "PENDENCIA_FINANCEIRA", "pendência financeira");
+            "PENDENCIA_FINANCEIRA", "pendência financeira",
+            "TURMA_INEXISTENTE", "turma não oferecida no semestre");
 
     private final Channel canal;
     private final ServicoEmail email;

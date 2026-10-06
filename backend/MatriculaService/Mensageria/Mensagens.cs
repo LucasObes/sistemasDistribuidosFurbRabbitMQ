@@ -49,7 +49,10 @@ public enum MotivoRecusa
     PreRequisitoPendente,
     ChoqueHorario,
     DisciplinaRepetida,
-    PendenciaFinanceira
+    PendenciaFinanceira,
+
+    /// <summary>A disciplina ou a turma pedida não existe no catálogo do semestre.</summary>
+    TurmaInexistente
 }
 
 /// <summary>

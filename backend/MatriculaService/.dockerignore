@@ -4,3 +4,4 @@ Dockerfile
 .dockerignore
 *.user
 appsettings.Development.json
+data/

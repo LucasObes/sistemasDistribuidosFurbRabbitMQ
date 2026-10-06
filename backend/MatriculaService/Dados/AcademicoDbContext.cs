@@ -4,8 +4,9 @@ using Microsoft.EntityFrameworkCore;
 namespace MatriculaService.Dados;
 
 /// <summary>
-/// Banco do Serviço Acadêmico. Hoje é in-memory (os dados somem quando o serviço para);
-/// trocar por SQL Server ou PostgreSQL é só mudar o UseInMemoryDatabase no Program.cs.
+/// Banco do Serviço Acadêmico em SQLite: catálogo (disciplinas, turmas e vagas), alunos,
+/// matrículas e a tabela de controle de idempotência. O arquivo fica num volume do Docker
+/// e sobrevive a reinicializações.
 /// </summary>
 public sealed class AcademicoDbContext(DbContextOptions<AcademicoDbContext> options) : DbContext(options)
 {

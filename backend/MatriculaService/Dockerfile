@@ -10,13 +10,17 @@ COPY . .
 RUN dotnet publish -c Release -o /app --no-restore
 
 # Runtime
-# Imagem "runtime" e não "aspnet": o serviço não expõe HTTP, só consome e publica no broker
-FROM mcr.microsoft.com/dotnet/runtime:10.0 AS final
+# Imagem "aspnet": o serviço expõe a API HTTP do catálogo além de consumir e publicar no broker
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 WORKDIR /app
 
 COPY --from=build /app .
 
-# Não roda como root
+# Pasta do banco SQLite. O volume montado aqui herda o dono, e o serviço não roda como root.
+RUN mkdir -p /app/data && chown $APP_UID /app/data
+
+EXPOSE 8080
+
 USER $APP_UID
 
 ENTRYPOINT ["dotnet", "MatriculaService.dll"]

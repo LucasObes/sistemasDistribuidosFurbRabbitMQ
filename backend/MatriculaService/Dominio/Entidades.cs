@@ -24,12 +24,10 @@ public sealed class Disciplina
 {
     public required string Codigo { get; set; }
     public required string Nome { get; set; }
+    public int Creditos { get; set; }
 
-    /// <summary>
-    /// Criada a partir de uma mensagem do Portal, e não do catálogo da instituição.
-    /// Não tem pré-requisito cadastrado nem nome oficial.
-    /// </summary>
-    public bool CriadaPelaSolicitacao { get; set; }
+    /// <summary>Área exibida no filtro do Portal: Computação, Matemática, ...</summary>
+    public required string Area { get; set; }
 
     public List<PreRequisito> PreRequisitos { get; set; } = [];
     public List<Turma> Turmas { get; set; } = [];
@@ -56,24 +54,24 @@ public sealed class Turma
     public required string Semestre { get; set; }
 
     /// <summary>
-    /// Limite fixo de vagas de qualquer turma. Deixa o cenário de turma lotada
-    /// fácil de demonstrar: dez matrículas na mesma turma e a próxima sai com SEM_VAGA.
+    /// Capacidade padrão das turmas do catálogo de demonstração. Deixa o cenário de
+    /// turma lotada fácil de mostrar: dez matrículas na mesma turma e a próxima sai com SEM_VAGA.
     /// </summary>
     public const int VagasPorTurma = 10;
 
+    /// <summary>Capacidade da turma.</summary>
+    public int Vagas { get; set; } = VagasPorTurma;
+
     public int Ocupadas { get; set; }
 
-    // Nulos nas turmas criadas a partir da solicitação: o Portal manda apenas
-    // código e turma, sem horário.
+    // Opcionais: turma sem horário cadastrado nunca gera choque.
     public DayOfWeek? DiaSemana { get; set; }
     public TimeOnly? HoraInicio { get; set; }
     public TimeOnly? HoraFim { get; set; }
 
-    public bool CriadaPelaSolicitacao { get; set; }
-
     public Disciplina? Disciplina { get; set; }
 
-    public bool TemVaga => Ocupadas < VagasPorTurma;
+    public bool TemVaga => Ocupadas < Vagas;
 
     public bool TemHorario => DiaSemana is not null && HoraInicio is not null && HoraFim is not null;
 
