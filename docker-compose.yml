@@ -6,14 +6,21 @@ services:
     image: matricula-portal-php:local
     environment:
       APP_SEMESTER: ${APP_SEMESTER:-2026/2}
-      APP_DEMO_PASSWORD: ${APP_DEMO_PASSWORD:-matricula123}
-      APP_DEMO_EMAIL: ${APP_DEMO_EMAIL:-}
       APP_COOKIE_KEY: ${APP_COOKIE_KEY:-}
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PORT: 5672
       RABBITMQ_VHOST: matricula
       RABBITMQ_USER: portal
       RABBITMQ_PASSWORD: ${RABBITMQ_PORTAL_PASSWORD:?defina no .env}
+      # Catálogo de disciplinas, turmas e vagas: vem da API do Serviço Acadêmico
+      ACADEMICO_API_URL: http://matricula-service:8080
+      # Login e cadastro de alunos: API do Serviço de Usuários
+      USUARIOS_API_URL: http://usuario-service:8080
+      # Solicitações e resultados do portal (banco 1; o 0 é o cache do catálogo do C#)
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_DATABASE: 1
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?defina no .env}
     ports:
       - "127.0.0.1:8080:80"
     volumes:
@@ -24,6 +31,12 @@ services:
     depends_on:
       rabbitmq:
         condition: service_healthy
+      redis:
+        condition: service_healthy
+      matricula-service:
+        condition: service_started
+      usuario-service:
+        condition: service_started
     healthcheck:
       test: ["CMD", "php", "-r", "exit(@file_get_contents('http://127.0.0.1/health') === false ? 1 : 0);"]
       interval: 15s
@@ -41,6 +54,10 @@ services:
       RABBITMQ_VHOST: matricula
       RABBITMQ_USER: portal-resultados
       RABBITMQ_PASSWORD: ${RABBITMQ_RESULTADOS_PASSWORD:?defina no .env}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_DATABASE: 1
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?defina no .env}
     volumes:
       - ./frontend:/var/www/html
       - frontend_vendor:/var/www/html/vendor
@@ -59,6 +76,10 @@ services:
       RABBITMQ_PORT: 5672
       RABBITMQ_VHOST: matricula
       RABBITMQ_ACADEMICO_PASSWORD: ${RABBITMQ_ACADEMICO_PASSWORD:?defina no .env}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_DATABASE: 1
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?defina no .env}
     volumes:
       - ./frontend:/var/www/html
       - frontend_vendor:/var/www/html/vendor
@@ -114,8 +135,26 @@ services:
     depends_on:
       rabbitmq:
         condition: service_healthy
+      redis:
+        condition: service_healthy
+
+    # API do catálogo (disciplinas, turmas e vagas) consumida pelo portal
+    ports:
+      - "127.0.0.1:5080:8080"
+
+    volumes:
+      - matricula_data:/app/data
 
     environment:
+      # Banco SQLite: catálogo, alunos, matrículas e protocolos processados
+      ConnectionStrings__Academico: Data Source=/app/data/academico.db
+      # Cache de leitura do catálogo e das vagas (banco 0)
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_DATABASE: 0
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?defina no .env}
+      # Identidade do aluno, consultada na primeira solicitação de um aluno novo
+      USUARIOS_API_URL: http://usuario-service:8080
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PORT: 5672
       RABBITMQ_VHOST: matricula
@@ -124,6 +163,57 @@ services:
       RABBITMQ_PREFETCH: 10
       # sem isto o container roda em UTC e o efetivadoEm sai com offset +00:00
       TZ: America/Sao_Paulo
+
+    restart: unless-stopped
+
+  # Serviço de Usuários: cadastro, login e dados dos alunos (identidade).
+  # Só HTTP, sem RabbitMQ; o portal e o Serviço Acadêmico o consultam.
+  usuario-service:
+    build:
+      context: ./backend/UsuarioService
+      dockerfile: Dockerfile
+
+    container_name: projeto-usuario-service
+
+    ports:
+      - "127.0.0.1:5081:8080"
+
+    volumes:
+      - usuario_data:/app/data
+
+    environment:
+      ConnectionStrings__Usuarios: Data Source=/app/data/usuarios.db
+      # Senha e e-mail dos alunos de demonstração, gravados só na criação do banco
+      DEMO_PASSWORD: ${APP_DEMO_PASSWORD:-matricula123}
+      DEMO_EMAIL: ${APP_DEMO_EMAIL:-}
+      TZ: America/Sao_Paulo
+
+    restart: unless-stopped
+
+  # Cache do catálogo do Serviço Acadêmico (banco 0) e solicitações do portal (banco 1).
+  # Com AOF, as solicitações do portal sobrevivem a uma reinicialização.
+  redis:
+    image: redis:7.4-alpine
+
+    container_name: projeto-redis
+
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?defina no .env}
+
+    ports:
+      - "127.0.0.1:6379:6379"
+
+    volumes:
+      - redis_data:/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli --no-auth-warning -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
 
     restart: unless-stopped
 
@@ -187,3 +277,6 @@ volumes:
   frontend_runtime:
   composer_cache:
   rabbitmq_data:
+  redis_data:
+  matricula_data:
+  usuario_data:

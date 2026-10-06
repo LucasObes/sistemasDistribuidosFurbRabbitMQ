@@ -149,6 +149,10 @@ pnpm-debug.log*
 # Maven build output
 target/
 
+# Bancos SQLite dos serviços C# quando rodam fora do Docker
+backend/MatriculaService/data/
+backend/UsuarioService/data/
+
 # Variáveis de ambiente com senhas (usar o .env.example como modelo)
 .env
 ## Ignore Visual Studio temporary files, build results, and

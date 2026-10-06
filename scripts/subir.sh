@@ -61,11 +61,16 @@ GERADAS=()
 
 for chave in RABBITMQ_ADMIN_PASSWORD RABBITMQ_PORTAL_PASSWORD \
              RABBITMQ_ACADEMICO_PASSWORD RABBITMQ_NOTIFICACAO_PASSWORD \
-             RABBITMQ_RESULTADOS_PASSWORD; do
+             RABBITMQ_RESULTADOS_PASSWORD REDIS_PASSWORD; do
     if grep -qE "^${chave}=[[:space:]]*$" .env; then
         senha="$(nova_senha)"
         sed -i.bak -E "s|^${chave}=[[:space:]]*$|${chave}=${senha}|" .env
         rm -f .env.bak
+        GERADAS+=("$chave")
+    elif ! grep -qE "^${chave}=" .env; then
+        # .env criado antes desta chave existir no .env.example
+        [ -n "$(tail -c1 .env)" ] && printf '\n' >> .env
+        printf '%s=%s\n' "$chave" "$(nova_senha)" >> .env
         GERADAS+=("$chave")
     fi
 done
@@ -116,7 +121,7 @@ LIMITE=$(( $(date +%s) + 180 ))
 while :; do
     PENDENTES=()
 
-    for servico in rabbitmq frontend mailpit matricula-service notificacao portal-results; do
+    for servico in rabbitmq redis frontend mailpit matricula-service usuario-service notificacao portal-results; do
         estado="$(estado_de "$servico")"
 
         case "$estado" in
@@ -151,7 +156,10 @@ cat <<FIM
 Pronto.
 
   Portal de Matricula   http://localhost:8080
-    matricula 2021000123 / senha ${SENHA_PORTAL}
+    usuario 2021000123 / senha ${SENHA_PORTAL} (ou crie uma conta em http://localhost:8080/cadastro)
+  API do catalogo (C#)  http://localhost:5080/api/turmas
+    especificacao OpenAPI em http://localhost:5080/openapi/v1.json
+  API de usuarios (C#)  http://localhost:5081/openapi/v1.json
   Painel RabbitMQ       http://localhost:15672
     usuario admin / senha RABBITMQ_ADMIN_PASSWORD do .env
   Caixa de e-mail       http://localhost:8025

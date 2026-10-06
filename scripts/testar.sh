@@ -51,7 +51,7 @@ etapa 'Servicos no ar'
 NO_AR="$(docker compose ps --services --filter status=running | tr -d '\r')"
 FALTANDO=''
 
-for servico in rabbitmq frontend portal-results matricula-service notificacao mailpit; do
+for servico in rabbitmq redis frontend portal-results matricula-service usuario-service notificacao mailpit; do
     grep -qx "$servico" <<<"$NO_AR" || FALTANDO="$FALTANDO $servico"
 done
 
@@ -61,7 +61,7 @@ if [ -n "$FALTANDO" ]; then
     exit 1
 fi
 
-ok 'Os 6 servicos estao rodando'
+ok 'Os 8 servicos estao rodando'
 
 # --- Testes por servico -----------------------------------------------------
 
@@ -71,31 +71,74 @@ if [ "$SOMENTE_FLUXO" -eq 0 ]; then
     rodar 'composer test'   docker compose exec -T frontend composer test
     rodar 'permissions.php' docker compose exec -T frontend php tests/permissions.php
 
-    etapa 'Servico Academico C#: compilacao'
+    etapa 'Servicos C#: compilacao'
 
     if command -v dotnet >/dev/null 2>&1; then
         rodar 'dotnet build' dotnet build backend/MatriculaService --nologo -v quiet
+        rodar 'dotnet build usuarios' dotnet build backend/UsuarioService --nologo -v quiet
     else
-        pulou 'SDK .NET nao instalado no host; a imagem Docker ja compilou o servico'
+        pulou 'SDK .NET nao instalado no host; as imagens Docker ja compilaram os servicos'
         registrar 'dotnet build' 'PULADO'
     fi
 fi
 
-# Pergunta ao banco do portal em que situacao o protocolo ficou.
+# --- API do catalogo --------------------------------------------------------
+
+etapa 'API do catalogo (C#)'
+
+TURMAS="$(curl -fsS 'http://localhost:5080/api/turmas?semestre=2026/2' 2>/dev/null | grep -o '"chave"' | wc -l | tr -d '[:space:]')"
+
+if [ "${TURMAS:-0}" -gt 0 ]; then
+    ok "GET /api/turmas devolveu $TURMAS turmas"
+    registrar 'API do catalogo' 'OK'
+else
+    falha 'GET /api/turmas falhou ou devolveu uma lista vazia'
+    registrar 'API do catalogo' 'FALHOU'
+fi
+
+# --- API de usuarios --------------------------------------------------------
+
+etapa 'API de usuarios (C#)'
+
+# Um aluno novo a cada execucao: o fluxo abaixo nao depende do que ja foi matriculado
+SUFIXO="$(LC_ALL=C tr -dc 'a-z0-9' </dev/urandom | head -c 8)"
+NOVO_USUARIO="teste-$SUFIXO"
+NOVA_SENHA="senha-$SUFIXO"
+CADASTRO="$(curl -fsS -X POST -H 'Content-Type: application/json' \
+    -d "{\"usuario\":\"$NOVO_USUARIO\",\"senha\":\"$NOVA_SENHA\",\"email\":\"$NOVO_USUARIO@example.com\"}" \
+    http://localhost:5081/api/usuarios 2>/dev/null)"
+MATRICULA_NOVA="$(grep -oE '"matricula":"[0-9]+"' <<<"$CADASTRO" | grep -oE '[0-9]+')"
+LOGIN="$(curl -fsS -X POST -H 'Content-Type: application/json' \
+    -d "{\"usuario\":\"$NOVO_USUARIO\",\"senha\":\"$NOVA_SENHA\"}" \
+    http://localhost:5081/api/autenticacao 2>/dev/null)"
+
+if [ -n "$MATRICULA_NOVA" ] && grep -q "\"matricula\":\"$MATRICULA_NOVA\"" <<<"$LOGIN"; then
+    ok "Usuario $NOVO_USUARIO cadastrado com a matricula $MATRICULA_NOVA e autenticado"
+    registrar 'API de usuarios' 'OK'
+else
+    falha 'Cadastro ou login falharam'
+    registrar 'API de usuarios' 'FALHOU'
+    MATRICULA_NOVA=''
+fi
+
+# Pergunta ao Redis do portal (banco 1) em que situacao o protocolo ficou.
 consultar() {
-    docker compose exec -T frontend php -r "
-        \$d = new PDO('sqlite:/var/www/html/runtime/portal.sqlite');
-        \$q = \$d->prepare('SELECT status FROM requests WHERE protocolo = ?');
-        \$q->execute(['$1']); echo (\$q->fetchColumn() ?: '');
-    " 2>/dev/null | tr -d '[:space:]\r'
+    docker compose exec -T redis sh -c \
+        "REDISCLI_AUTH=\$REDIS_PASSWORD redis-cli -n 1 HGET portal:solicitacao:$1 status" \
+        2>/dev/null | tr -d '[:space:]\r'
 }
 
 # --- Fluxo de ponta a ponta -------------------------------------------------
 
 etapa 'Fluxo de ponta a ponta'
 
-echo '    Publicando uma solicitacao de matricula pelo portal...'
-SAIDA="$(docker compose exec -T frontend php tests/broker.php --demo-request 2>&1)"
+if [ -n "$MATRICULA_NOVA" ]; then
+    echo "    Publicando uma solicitacao do aluno novo $MATRICULA_NOVA pelo portal..."
+    SAIDA="$(docker compose exec -T frontend php tests/broker.php --demo-request "$MATRICULA_NOVA" 2>&1)"
+else
+    echo '    Publicando uma solicitacao do aluno de demonstracao pelo portal...'
+    SAIDA="$(docker compose exec -T frontend php tests/broker.php --demo-request 2>&1)"
+fi
 PROTOCOLO="$(grep -oE 'MAT-[0-9]{4}-[0-9]-[0-9]+' <<<"$SAIDA" | head -n1 | tr -d '\r')"
 
 if [ -z "$PROTOCOLO" ]; then

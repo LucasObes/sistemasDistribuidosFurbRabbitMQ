@@ -75,7 +75,8 @@ $senhas = @(
     'RABBITMQ_PORTAL_PASSWORD',
     'RABBITMQ_ACADEMICO_PASSWORD',
     'RABBITMQ_NOTIFICACAO_PASSWORD',
-    'RABBITMQ_RESULTADOS_PASSWORD'
+    'RABBITMQ_RESULTADOS_PASSWORD',
+    'REDIS_PASSWORD'
 )
 
 if (-not (Test-Path '.env')) {
@@ -89,6 +90,11 @@ $geradas = @()
 foreach ($chave in $senhas) {
     if ($env_texto -match "(?m)^$chave=\s*$") {
         $env_texto = $env_texto -replace "(?m)^$chave=\s*$", "$chave=$(NovaSenha)"
+        $geradas += $chave
+    } elseif ($env_texto -notmatch "(?m)^$chave=") {
+        # .env criado antes desta chave existir no .env.example
+        if ($env_texto -and -not $env_texto.EndsWith("`n")) { $env_texto += "`n" }
+        $env_texto += "$chave=$(NovaSenha)`n"
         $geradas += $chave
     }
 }
@@ -128,8 +134,8 @@ if ($LASTEXITCODE -ne 0) { Parar 'Falha ao subir os serviços. Veja a saída aci
 
 Etapa 'Esperando os serviços ficarem prontos'
 
-$saudaveis = @('rabbitmq', 'frontend', 'mailpit')
-$ativos = @('matricula-service', 'notificacao', 'portal-results')
+$saudaveis = @('rabbitmq', 'redis', 'frontend', 'mailpit')
+$ativos = @('matricula-service', 'usuario-service', 'notificacao', 'portal-results')
 $limite = (Get-Date).AddMinutes(3)
 
 while ($true) {
@@ -181,7 +187,10 @@ Write-Host ''
 Write-Host 'Pronto.' -ForegroundColor Green
 Write-Host ''
 Write-Host '  Portal de Matricula   http://localhost:8080' -ForegroundColor White
-Write-Host "    matricula 2021000123 / senha $senha_portal"
+Write-Host "    usuario 2021000123 / senha $senha_portal (ou crie uma conta em http://localhost:8080/cadastro)"
+Write-Host '  API do catalogo (C#)  http://localhost:5080/api/turmas' -ForegroundColor White
+Write-Host '    especificacao OpenAPI em http://localhost:5080/openapi/v1.json'
+Write-Host '  API de usuarios (C#)  http://localhost:5081/openapi/v1.json' -ForegroundColor White
 Write-Host '  Painel RabbitMQ       http://localhost:15672' -ForegroundColor White
 Write-Host '    usuario admin / senha RABBITMQ_ADMIN_PASSWORD do .env'
 Write-Host '  Caixa de e-mail       http://localhost:8025' -ForegroundColor White

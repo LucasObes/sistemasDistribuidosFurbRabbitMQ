@@ -45,7 +45,7 @@ function Rodar($nome, [scriptblock]$comando) {
 
 Etapa 'Serviços no ar'
 
-$esperados = @('rabbitmq', 'frontend', 'portal-results', 'matricula-service', 'notificacao', 'mailpit')
+$esperados = @('rabbitmq', 'redis', 'frontend', 'portal-results', 'matricula-service', 'usuario-service', 'notificacao', 'mailpit')
 $noAr = docker compose ps --services --filter status=running
 $faltando = $esperados | Where-Object { $noAr -notcontains $_ }
 
@@ -65,31 +65,86 @@ if (-not $SomenteFluxo) {
     Rodar 'composer test'       { docker compose exec -T frontend composer test }
     Rodar 'permissions.php'     { docker compose exec -T frontend php tests/permissions.php }
 
-    Etapa 'Serviço Acadêmico C#: compilação'
+    Etapa 'Serviços C#: compilação'
 
     if (Get-Command dotnet -ErrorAction SilentlyContinue) {
         Rodar 'dotnet build'    { dotnet build backend/MatriculaService --nologo -v quiet }
+        Rodar 'dotnet build usuarios' { dotnet build backend/UsuarioService --nologo -v quiet }
     } else {
-        Pulou 'SDK .NET não instalado no host; a imagem Docker já compilou o serviço'
+        Pulou 'SDK .NET não instalado no host; as imagens Docker já compilaram os serviços'
         Registrar 'dotnet build' 'PULADO'
     }
 }
 
-# Pergunta ao banco do portal em que situação o protocolo ficou.
-function Consultar($protocolo) {
-    $php = "`$d = new PDO('sqlite:/var/www/html/runtime/portal.sqlite');" +
-           "`$q = `$d->prepare('SELECT status FROM requests WHERE protocolo = ?');" +
-           "`$q->execute(['$protocolo']); echo (`$q->fetchColumn() ?: '');"
+# --- API do catálogo --------------------------------------------------------
 
-    return (docker compose exec -T frontend php -r $php 2>$null | Out-String).Trim()
+Etapa 'API do catálogo (C#)'
+
+try {
+    $resposta = Invoke-WebRequest -UseBasicParsing -TimeoutSec 10 -Uri 'http://localhost:5080/api/turmas?semestre=2026/2'
+    $turmas = [System.Text.Encoding]::UTF8.GetString($resposta.RawContentStream.ToArray()) | ConvertFrom-Json
+
+    if (@($turmas).Count -gt 0) {
+        Ok "GET /api/turmas devolveu $(@($turmas).Count) turmas"
+        Registrar 'API do catálogo' 'OK'
+    } else {
+        Falha 'GET /api/turmas devolveu uma lista vazia'
+        Registrar 'API do catálogo' 'FALHOU'
+    }
+} catch {
+    Falha "GET /api/turmas falhou: $($_.Exception.Message)"
+    Registrar 'API do catálogo' 'FALHOU'
+}
+
+# --- API de usuários --------------------------------------------------------
+
+Etapa 'API de usuários (C#)'
+
+# Um aluno novo a cada execução: o fluxo abaixo não depende do que já foi matriculado
+$sufixo = -join ((48..57) + (97..122) | Get-Random -Count 8 | ForEach-Object { [char]$_ })
+$novoUsuario = "teste-$sufixo"
+$novaSenha = "senha-$sufixo"
+$matriculaNova = $null
+
+try {
+    $corpo = @{ usuario = $novoUsuario; senha = $novaSenha; email = "$novoUsuario@example.com" } | ConvertTo-Json
+    $cadastro = Invoke-RestMethod -Method Post -TimeoutSec 10 -Uri 'http://localhost:5081/api/usuarios' `
+        -ContentType 'application/json' -Body $corpo
+    $corpo = @{ usuario = $novoUsuario; senha = $novaSenha } | ConvertTo-Json
+    $login = Invoke-RestMethod -Method Post -TimeoutSec 10 -Uri 'http://localhost:5081/api/autenticacao' `
+        -ContentType 'application/json' -Body $corpo
+
+    if ($cadastro.matricula -and $login.matricula -eq $cadastro.matricula) {
+        $matriculaNova = $cadastro.matricula
+        Ok "Usuário $novoUsuario cadastrado com a matrícula $matriculaNova e autenticado"
+        Registrar 'API de usuários' 'OK'
+    } else {
+        Falha 'Cadastro ou login devolveram dados inesperados'
+        Registrar 'API de usuários' 'FALHOU'
+    }
+} catch {
+    Falha "Cadastro ou login falharam: $($_.Exception.Message)"
+    Registrar 'API de usuários' 'FALHOU'
+}
+
+# Pergunta ao Redis do portal (banco 1) em que situação o protocolo ficou.
+function Consultar($protocolo) {
+    $comando = "REDISCLI_AUTH=`$REDIS_PASSWORD redis-cli -n 1 HGET portal:solicitacao:$protocolo status"
+
+    return (docker compose exec -T redis sh -c $comando 2>$null | Out-String).Trim()
 }
 
 # --- Fluxo de ponta a ponta -------------------------------------------------
 
 Etapa 'Fluxo de ponta a ponta'
 
-Write-Host '    Publicando uma solicitação de matrícula pelo portal...'
-$saida = docker compose exec -T frontend php tests/broker.php --demo-request 2>&1
+if ($matriculaNova) {
+    Write-Host "    Publicando uma solicitação do aluno novo $matriculaNova pelo portal..."
+    $saida = docker compose exec -T frontend php tests/broker.php --demo-request $matriculaNova 2>&1
+} else {
+    Write-Host '    Publicando uma solicitação do aluno de demonstração pelo portal...'
+    $saida = docker compose exec -T frontend php tests/broker.php --demo-request 2>&1
+}
 $protocolo = ($saida | Select-String -Pattern 'MAT-\d{4}-\d-\d+').Matches.Value | Select-Object -First 1
 
 if (-not $protocolo) {
