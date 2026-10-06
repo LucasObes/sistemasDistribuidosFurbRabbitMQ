@@ -8,141 +8,130 @@ use app\models\User;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
-use PDO;
-use Throwable;
+use Predis\ClientInterface;
 
+/**
+ * Solicitações do portal no Redis. Chaves, todas com o prefixo:
+ *   sequencia:{semestre}     contador do protocolo (INCR)
+ *   solicitacao:{protocolo}  hash com a solicitação, o status e o resultado
+ *   token:{token}            protocolo já reservado para o token do formulário (idempotência)
+ *   aluno:{matricula}        sorted set com os protocolos do aluno, por data
+ */
 final class RequestStoreService
 {
-    private PDO $db;
+    // Só altera o status se o resultado ainda não chegou: uma confirmação de envio
+    // atrasada não pode sobrescrever o resultado já projetado.
+    private const MARK_SCRIPT = <<<'LUA'
+        if redis.call('HGET', KEYS[1], 'resultado') == '' then
+            redis.call('HSET', KEYS[1], 'status', ARGV[1])
+        end
+        return 0
+        LUA;
 
-    public function __construct(?string $path = null)
+    // Um resultado repetido não sobrescreve o primeiro.
+    private const RESULT_SCRIPT = <<<'LUA'
+        if redis.call('HGET', KEYS[1], 'resultado') == '' then
+            redis.call('HSET', KEYS[1], 'status', ARGV[1], 'resultado', ARGV[2])
+            return 1
+        end
+        return 0
+        LUA;
+
+    public function __construct(private ClientInterface $redis, private string $prefix = 'portal:')
     {
-        $path ??= dirname(__DIR__) . '/runtime/portal.sqlite';
-        $this->db = new PDO(
-            'sqlite:' . $path,
-            null,
-            null,
-            [
-                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC
-            ]
-        );
-        $this->db->exec('PRAGMA busy_timeout=10000');
-        $this->db->exec('PRAGMA journal_mode=WAL');
-        $this->db->exec('CREATE TABLE IF NOT EXISTS requests (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, token TEXT UNIQUE NOT NULL, protocolo TEXT UNIQUE,
-            aluno TEXT NOT NULL, semestre TEXT NOT NULL, payload TEXT NOT NULL,
-            status TEXT NOT NULL DEFAULT "ENVIO_PENDENTE", resultado TEXT, criado_em TEXT NOT NULL
-        )');
     }
 
-    public function reserve(User $user, array $keys, string $token, string $semester): array
+    /** @param list<array{codigo: string, turma: string}> $disciplines grade já validada no catálogo */
+    public function reserve(User $user, array $disciplines, string $token, string $semester): array
     {
         if (!preg_match('/^[a-f0-9]{64}$/D', $token) || !preg_match('~^\d{4}/[12]$~D', $semester)) {
             throw new InvalidArgumentException('Identificador de solicitação ou semestre inválido.');
         }
 
-        sort($keys);
-        $courses = CatalogService::select($keys);
-        $disciplines = array_map(
-            static fn(array $item): array => [
-                'codigo' => $item['codigo'],
-                'turma' => $item['turma']
-            ],
-            $courses
-        );
-        $this->db->exec('BEGIN IMMEDIATE');
+        $existing = $this->findByToken($token);
 
-        try {
-            $query = $this->db->prepare('SELECT * FROM requests WHERE token = ?');
-            $query->execute([$token]);
-            $existing = $query->fetch();
-
-            if ($existing) {
-                $message = json_decode($existing['payload'], true, 512, JSON_THROW_ON_ERROR);
-
-                if (
-                    $existing['aluno'] !== $user->matricula
-                    || $message['disciplinas'] !== $disciplines
-                    || $existing['semestre'] !== $semester
-                ) {
-                    throw new InvalidArgumentException(
-                        'Esta solicitação já foi registrada com outra grade. Abra uma nova solicitação.'
-                    );
-                }
-
-                $this->db->exec('COMMIT');
-
-                return $existing;
-            }
-
-            $created = (new DateTimeImmutable('now', new DateTimeZone('America/Sao_Paulo')))->format(DATE_ATOM);
-            $insert = $this->db->prepare(
-                'INSERT INTO requests (token, aluno, semestre, payload, criado_em) VALUES (?, ?, ?, ?, ?)'
-            );
-            $insert->execute([
-                $token,
-                $user->matricula,
-                $semester,
-                '{}',
-                $created
-            ]);
-            $id = (int) $this->db->lastInsertId();
-            $protocol = 'MAT-' . str_replace('/', '-', $semester) . '-' . str_pad((string) $id, 6, '0', STR_PAD_LEFT);
-            $message = [
-                'protocolo' => $protocol,
-                'semestre' => $semester,
-                'aluno' => [
-                    'matricula' => $user->matricula,
-                    'curso' => $user->curso,
-                    'email' => $user->email
-                ],
-                'disciplinas' => $disciplines,
-                'solicitadoEm' => $created,
-            ];
-            $update = $this->db->prepare('UPDATE requests SET protocolo = ?, payload = ? WHERE id = ?');
-            $update->execute([
-                $protocol,
-                json_encode($message, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
-                $id
-            ]);
-            $this->db->exec('COMMIT');
-
-            return $this->find($protocol, $user->matricula);
-        } catch (Throwable $error) {
-            $this->db->exec('ROLLBACK');
-            throw $error;
+        if ($existing) {
+            return $this->sameRequest($existing, $user, $disciplines, $semester);
         }
+
+        $id = (int) $this->redis->incr($this->key('sequencia:' . $semester));
+        $protocol = 'MAT-' . str_replace('/', '-', $semester) . '-' . str_pad((string) $id, 6, '0', STR_PAD_LEFT);
+        $now = new DateTimeImmutable('now', new DateTimeZone('America/Sao_Paulo'));
+        $created = $now->format(DATE_ATOM);
+        $message = [
+            'protocolo' => $protocol,
+            'semestre' => $semester,
+            'aluno' => [
+                'matricula' => $user->matricula,
+                'curso' => $user->curso,
+                'email' => $user->email
+            ],
+            'disciplinas' => $disciplines,
+            'solicitadoEm' => $created,
+        ];
+        $requestKey = $this->key('solicitacao:' . $protocol);
+        $this->redis->hmset($requestKey, [
+            'id' => $id,
+            'token' => $token,
+            'protocolo' => $protocol,
+            'aluno' => $user->matricula,
+            'semestre' => $semester,
+            'payload' => json_encode($message, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+            'status' => 'ENVIO_PENDENTE',
+            'resultado' => '',
+            'criado_em' => $created
+        ]);
+
+        // O hash é gravado antes do token: quem encontrar o token sempre encontra a solicitação.
+        if (!$this->redis->set($this->key('token:' . $token), $protocol, 'NX')) {
+            $this->redis->del([$requestKey]);
+
+            return $this->sameRequest($this->findByToken($token), $user, $disciplines, $semester);
+        }
+
+        $this->redis->zadd($this->key('aluno:' . $user->matricula), [$protocol => (float) $now->format('U.u')]);
+
+        return $this->find($protocol, $user->matricula);
     }
 
     public function find(string $protocol, ?string $student = null): ?array
     {
-        $query = $this->db->prepare(
-            'SELECT * FROM requests WHERE protocolo = ?' . ($student !== null ? ' AND aluno = ?' : '')
-        );
-        $query->execute($student !== null ? [
-            $protocol,
-            $student
-        ] : [$protocol]);
+        $request = $this->redis->hgetall($this->key('solicitacao:' . $protocol));
 
-        return $query->fetch() ?: null;
+        if (!$request || ($student !== null && $request['aluno'] !== $student)) {
+            return null;
+        }
+
+        return self::normalize($request);
+    }
+
+    public function findByToken(string $token): ?array
+    {
+        $protocol = $this->redis->get($this->key('token:' . $token));
+
+        return is_string($protocol) ? $this->find($protocol) : null;
     }
 
     public function history(string $student): array
     {
-        $query = $this->db->prepare('SELECT * FROM requests WHERE aluno = ? ORDER BY id DESC LIMIT 100');
-        $query->execute([$student]);
+        $protocols = $this->redis->zrevrange($this->key('aluno:' . $student), 0, 99);
 
-        return $query->fetchAll();
+        if (!$protocols) {
+            return [];
+        }
+
+        $requests = $this->redis->pipeline(function ($pipe) use ($protocols): void {
+            foreach ($protocols as $protocol) {
+                $pipe->hgetall($this->key('solicitacao:' . $protocol));
+            }
+        });
+
+        return array_values(array_map(self::normalize(...), array_filter($requests)));
     }
 
     public function mark(string $protocol, string $status): void
     {
-        $query = $this->db->prepare('UPDATE requests SET status = ? WHERE protocolo = ? AND resultado IS NULL');
-        $query->execute([
-            $status,
-            $protocol
-        ]);
+        $this->redis->eval(self::MARK_SCRIPT, 1, $this->key('solicitacao:' . $protocol), $status);
     }
 
     public function result(array $message, string $routingKey): void
@@ -208,18 +197,50 @@ final class RequestStoreService
         }
 
         $status = count($accepted) === 0 ? 'REJEITADA' : (count($rejected) > 0 ? 'PARCIAL' : 'EFETIVADA');
-        // A repeated final event does not overwrite an already projected result.
-        $update = $this->db->prepare(
-            'UPDATE requests SET status = ?, resultado = ? WHERE protocolo = ? AND resultado IS NULL'
-        );
-        $update->execute([
+        $this->redis->eval(
+            self::RESULT_SCRIPT,
+            1,
+            $this->key('solicitacao:' . $message['protocolo']),
             $status,
-            json_encode(
-                $message,
-                JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE
-            ),
-            $message['protocolo']
-        ]);
+            json_encode($message, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)
+        );
+    }
+
+    /**
+     * Situação de cada disciplina pedida, na ordem da solicitação: efetivada, recusada
+     * (com o motivo) ou pendente, enquanto o resultado não chega.
+     *
+     * @return list<array{codigo: string, turma: string, chave: string, situacao: string, motivo: ?string}>
+     */
+    public static function outcomes(array $request): array
+    {
+        $payload = json_decode((string) $request['payload'], true);
+        $result = $request['resultado'] ? json_decode((string) $request['resultado'], true) : null;
+        $accepted = [];
+        $rejected = [];
+
+        foreach ($result['disciplinasEfetivadas'] ?? [] as $item) {
+            $accepted[$item['codigo'] . ':' . $item['turma']] = true;
+        }
+
+        foreach ($result['disciplinasRecusadas'] ?? [] as $item) {
+            $rejected[$item['codigo'] . ':' . $item['turma']] = (string) ($item['motivo'] ?? '');
+        }
+
+        $outcomes = [];
+
+        foreach ($payload['disciplinas'] ?? [] as $course) {
+            $key = $course['codigo'] . ':' . $course['turma'];
+            $outcomes[] = [
+                'codigo' => $course['codigo'],
+                'turma' => $course['turma'],
+                'chave' => $key,
+                'situacao' => isset($accepted[$key]) ? 'EFETIVADA' : (isset($rejected[$key]) ? 'RECUSADA' : 'PENDENTE'),
+                'motivo' => $rejected[$key] ?? null
+            ];
+        }
+
+        return $outcomes;
     }
 
     public static function label(string $status): string
@@ -239,10 +260,43 @@ final class RequestStoreService
     {
         return match ($code) {
             'SEM_VAGA' => 'Turma sem vagas',
-            'PRE_REQUISITO' => 'Pré-requisito não atendido',
+            'PRE_REQUISITO_PENDENTE' => 'Pré-requisito não atendido',
             'CHOQUE_HORARIO' => 'Conflito de horário',
+            'DISCIPLINA_REPETIDA' => 'Disciplina já matriculada no semestre',
             'PENDENCIA_FINANCEIRA' => 'Pendência financeira',
+            'TURMA_INEXISTENTE' => 'Turma não oferecida no semestre',
             default => $code,
         };
+    }
+
+    private function sameRequest(?array $existing, User $user, array $disciplines, string $semester): array
+    {
+        $message = $existing ? json_decode($existing['payload'], true, 512, JSON_THROW_ON_ERROR) : null;
+
+        if (
+            !$existing
+            || $existing['aluno'] !== $user->matricula
+            || $message['disciplinas'] !== $disciplines
+            || $existing['semestre'] !== $semester
+        ) {
+            throw new InvalidArgumentException(
+                'Esta solicitação já foi registrada com outra grade. Abra uma nova solicitação.'
+            );
+        }
+
+        return $existing;
+    }
+
+    private function key(string $suffix): string
+    {
+        return $this->prefix . $suffix;
+    }
+
+    private static function normalize(array $request): array
+    {
+        $request['id'] = (int) $request['id'];
+        $request['resultado'] = $request['resultado'] === '' ? null : $request['resultado'];
+
+        return $request;
     }
 }

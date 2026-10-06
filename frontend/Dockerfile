@@ -8,11 +8,9 @@ RUN apt-get update && apt-get install -y \
     libicu-dev \
     libzip-dev \
     libonig-dev \
-    libsqlite3-dev \
     && docker-php-ext-install \
     intl \
     mbstring \
-    pdo_sqlite \
     sockets \
     zip \
     && a2enmod rewrite \

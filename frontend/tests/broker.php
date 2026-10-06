@@ -4,10 +4,10 @@
 
 declare(strict_types=1);
 
+use app\bootstrap\InjecaoDependenciaBootstrap;
 use app\models\User;
 use app\services\BrokerService;
 use app\services\EnrollmentService;
-use app\services\RabbitPublisherService;
 use app\services\RequestStoreService;
 use PhpAmqpLib\Message\AMQPMessage;
 
@@ -15,13 +15,20 @@ require __DIR__ . '/../vendor/autoload.php';
 
 require __DIR__ . '/../vendor/yiisoft/yii2/Yii.php';
 
+(new InjecaoDependenciaBootstrap())->bootstrap(null);
+
 if (($argv[1] ?? '') === '--demo-request') {
     if (getenv('RABBITMQ_USER') !== 'portal') {
         throw new RuntimeException('Execute a solicitação de teste no frontend.');
     }
 
-    $request = (new EnrollmentService(new RequestStoreService(), new RabbitPublisherService()))->submit(
-        new User(),
+    // Aluno e catálogo reais: Serviço de Usuários e Serviço Acadêmico.
+    // Sem matrícula no argumento, usa o aluno de demonstração.
+    $matricula = $argv[2] ?? '2021000123';
+    $student = User::findIdentity($matricula)
+    ?? throw new RuntimeException('Aluno ' . $matricula . ' não encontrado no Serviço de Usuários.');
+    $request = Yii::$container->get(EnrollmentService::class)->submit(
+        $student,
         [
             'CCP0031:A',
             'MAT0045:B'
@@ -38,7 +45,7 @@ if (($argv[1] ?? '') === '--demo-request') {
 if (($argv[1] ?? '') !== '--demo-result' || !isset($argv[2])) {
     fwrite(
         STDERR,
-        "Uso: php tests/broker.php --demo-request (frontend) "
+        "Uso: php tests/broker.php --demo-request [MATRICULA] (frontend) "
         . "ou --demo-result MAT-2026-2-000001 (academic-simulator)\n"
         . "Cria dados SOMENTE para o aluno de demonstração.\n"
     );
@@ -46,7 +53,7 @@ if (($argv[1] ?? '') !== '--demo-result' || !isset($argv[2])) {
     exit(1);
 }
 
-$store = new RequestStoreService();
+$store = Yii::$container->get(RequestStoreService::class);
 $request = $store->find($argv[2], '2021000123');
 
 if (!$request || $request['status'] !== 'AGUARDANDO') {

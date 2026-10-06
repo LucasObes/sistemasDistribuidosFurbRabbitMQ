@@ -9,13 +9,24 @@ use Throwable;
 
 final class EnrollmentService
 {
-    public function __construct(private RequestStoreService $store, private PublisherService $publisher)
-    {
+    public function __construct(
+        private RequestStoreService $store,
+        private PublisherService $publisher,
+        private CatalogService $catalog
+    ) {
     }
 
     public function submit(User $user, array $keys, string $token, string $semester): array
     {
-        $request = $this->store->reserve($user, $keys, $token, $semester);
+        sort($keys);
+        $disciplines = array_map(
+            static fn(array $item): array => [
+                'codigo' => $item['codigo'],
+                'turma' => $item['turma']
+            ],
+            $this->catalog->select($keys, $semester)
+        );
+        $request = $this->store->reserve($user, $disciplines, $token, $semester);
 
         if (!in_array($request['status'], ['ENVIO_PENDENTE', 'PUBLICACAO_INCERTA'], true)) {
             return $request;
