@@ -38,7 +38,12 @@ Sem Docker, escuta em `http://localhost:5081` e cria o banco em `data/usuarios.d
 | `POST /api/usuarios` | `{"usuario", "senha", "email"}` | `201` com o aluno · `400` dado inválido · `409` usuário em uso |
 | `POST /api/autenticacao` | `{"usuario", "senha"}` | `200` com o aluno · `401` usuário ou senha incorretos |
 | `GET /api/usuarios/{matricula}` | — | `200` com o aluno · `404` |
+| `PUT /api/usuarios/{matricula}` | `{"usuario", "senha", "email", "nome", "curso"}` | `201` criado · `200` atualizado · `400` · `401` sem token · `409` usuário em uso |
 | `GET /health` | — | `{"status":"ok"}` |
+
+O `PUT` é da [carga de dados](../../scripts/carga/carregar.py): cria ou atualiza o
+aluno com a matrícula informada (o cadastro do Portal gera a matrícula sozinho).
+Exige o cabeçalho `X-Admin-Token` igual ao `ADMIN_API_TOKEN` do `.env`.
 
 Erros vêm como `{"mensagem": "..."}`, prontos para exibir ao aluno. O aluno
 devolvido nunca inclui a senha nem o hash:
@@ -71,8 +76,11 @@ existem.
 
 ## Dados de demonstração
 
-Criados junto com o banco, com os mesmos números de matrícula que o Serviço
-Acadêmico já conhece. O usuário é o próprio número de matrícula:
+Nada é cadastrado pelo código: o banco nasce vazio. Os alunos de demonstração ficam
+em [`dados/usuarios.yml`](../../dados/usuarios.yml), e o `./scripts/subir.ps1` os envia
+para a API ao final, pela [carga de dados](../../scripts/carga/carregar.py). Usam os
+mesmos números de matrícula da situação acadêmica em `dados/academico.yml`, e o
+usuário é o próprio número de matrícula:
 
 | Usuário | Nome | No Serviço Acadêmico |
 |---|---|---|
@@ -80,10 +88,10 @@ Acadêmico já conhece. O usuário é o próprio número de matrícula:
 | `2021000999` | Bruno Lima | Pendência financeira: tudo é recusado |
 | `2022000777` | Carla Dias | Calouro sem histórico |
 
-A senha é o `APP_DEMO_PASSWORD` do `.env` (padrão `matricula123`) e o e-mail é o
-`APP_DEMO_EMAIL` (vazio usa `aluno@example.com`). Os dois só valem na **criação**
-do banco: mudou o `.env` depois, apague o volume `usuario_data` (ou rode
-`docker compose down -v`).
+Todos com a senha `matricula123` e o e-mail `aluno@example.com`. Mudou senha ou
+e-mail no YAML? Rode a carga de novo (`docker compose --profile carga run --rm carga`):
+o usuário é atualizado. Para receber o e-mail do resultado num endereço real, o
+mais simples é se cadastrar pelo portal com ele.
 
 ## Persistência
 
@@ -95,8 +103,7 @@ SQLite em `/app/data/usuarios.db`, no volume `usuario_data`. O banco nasce com
 | Variável | Padrão |
 |---|---|
 | `ConnectionStrings__Usuarios` | `Data Source=data/usuarios.db` (`/app/data/usuarios.db` no Compose) |
-| `DEMO_PASSWORD` | `matricula123` (no Compose, o `APP_DEMO_PASSWORD` do `.env`) |
-| `DEMO_EMAIL` | `aluno@example.com` (no Compose, o `APP_DEMO_EMAIL` do `.env`) |
+| `ADMIN_TOKEN` | vazio, o que desliga o `PUT` (no Compose, o `ADMIN_API_TOKEN` do `.env`) |
 
 No Compose a API escuta na porta `8080` do container, publicada em
 `127.0.0.1:5081`. Os outros serviços a acessam em `http://usuario-service:8080`.
@@ -110,10 +117,11 @@ contratos em JSON (numa API, a "view" é a própria resposta JSON).
 | Caminho | Responsabilidade |
 |---|---|
 | `Program.cs` | Host web, injeção de dependência e `AddControllers` |
-| `Controllers/` | `UsuariosController` (cadastro e consulta), `AutenticacaoController` (login) e `HealthController` |
-| `Models/` | Contratos da API: `CadastroRequest`, `AutenticacaoRequest`, `UsuarioResposta` e `Erro` |
-| `Servicos/` | `UsuariosServico`: validação, hash da senha, geração da matrícula e autenticação |
-| `Dados/` | `DbContext` do SQLite, criação do banco e alunos de demonstração |
+| `Controllers/` | `UsuariosController` (cadastro, consulta e carga), `AutenticacaoController` (login) e `HealthController` |
+| `Models/` | Contratos da API: `CadastroRequest`, `UsuarioCargaRequest`, `AutenticacaoRequest`, `UsuarioResposta` e `Erro` |
+| `Servicos/` | `UsuariosServico`: validação, hash da senha, geração da matrícula, carga e autenticação |
+| `Configuracao/` | `TokenAdmin`, que protege o `PUT` |
+| `Dados/` | `DbContext` do SQLite e `InicializadorBanco`, que cria o banco vazio |
 | `Dominio/` | Entidade `Usuario` |
 
 Respostas de erro sem mensagem própria (`401`, `404`) saem no formato padrão

@@ -12,7 +12,7 @@ builder.Services.AddSingleton<IPasswordHasher<Usuario>, PasswordHasher<Usuario>>
 builder.Services.AddScoped<UsuariosServico>();
 
 // Sobe antes do Kestrel: a API só atende com o banco já criado.
-builder.Services.AddHostedService<DadosIniciais>();
+builder.Services.AddHostedService<InicializadorBanco>();
 
 // API em MVC: Controllers/ recebem o HTTP, Servicos/ têm as regras e Models/ os contratos.
 builder.Services.AddControllers();

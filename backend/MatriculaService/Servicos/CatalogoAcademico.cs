@@ -149,6 +149,37 @@ public sealed class CatalogoAcademico(
     }
 
     /// <summary>
+    /// Apaga a cópia do catálogo no Redis depois de uma alteração em disciplina ou turma.
+    /// A próxima leitura recarrega do SQLite, como num cache vazio.
+    /// </summary>
+    public async Task InvalidarAsync(CancellationToken ct)
+    {
+        try
+        {
+            if (await CacheAsync(ct) is not { } cache) return;
+
+            List<string> semestres;
+
+            using (var escopo = escopos.CreateScope())
+            {
+                var db = escopo.ServiceProvider.GetRequiredService<AcademicoDbContext>();
+                semestres = await db.Turmas.Select(t => t.Semestre).Distinct().ToListAsync(ct);
+            }
+
+            var chaves = semestres
+                .SelectMany(s => new RedisKey[] { ChaveTurmas(s), ChaveVagas(s) })
+                .Append(ChaveDisciplinas)
+                .ToArray();
+
+            await cache.KeyDeleteAsync(chaves);
+        }
+        catch (Exception ex) when (FalhaDeCache(ex))
+        {
+            AvisarFalha(ex);
+        }
+    }
+
+    /// <summary>
     /// Reconstrói o cache a partir do SQLite. Roda na subida, porque o volume do Redis
     /// pode ter sobrevivido a um banco recriado, e quando o Redis volta depois de uma queda.
     /// </summary>

@@ -1,0 +1,43 @@
+# Usuários carregados no Serviço de Usuários pelo script de carga (scripts/carga).
+# O ./scripts/subir.ps1 roda a carga ao final; para rodar à mão:
+#   docker compose --profile carga run --rm carga
+#
+# A carga é idempotente: cada usuário é criado na primeira vez e atualizado nas
+# seguintes (inclusive a senha). Remover um usuário daqui NÃO o apaga do banco.
+#
+# Campos:
+#   matricula  obrigatória, de 4 a 20 números. Use aspas: sem elas o YAML lê um número.
+#              É a chave que liga o usuário à situação acadêmica em academico.yml.
+#   usuario    login (3 a 32: letras, números, ponto, hífen ou sublinhado); padrão: a matrícula
+#   senha      obrigatória, de 6 a 128 caracteres
+#   email      obrigatório; recebe o e-mail do resultado da matrícula
+#   nome       padrão: o usuário
+#   curso      padrão: CCO
+#
+# Quem se cadastra pelo portal (/cadastro) ganha uma matrícula do formato ANO + 6
+# dígitos (2026000004, ...). Para não colidir, não use esse formato aqui.
+
+usuarios:
+  # Regular, já cursou CCP0021 e MAT0030
+  - matricula: "2021000123"
+    usuario: "2021000123"
+    senha: matricula123
+    nome: Ana Souza
+    email: aluno@example.com
+    curso: CCO
+
+  # Pendência financeira: toda solicitação é recusada
+  - matricula: "2021000999"
+    usuario: "2021000999"
+    senha: matricula123
+    nome: Bruno Lima
+    email: aluno@example.com
+    curso: CCO
+
+  # Calouro sem histórico: recusado por pré-requisito
+  - matricula: "2022000777"
+    usuario: "2022000777"
+    senha: matricula123
+    nome: Carla Dias
+    email: aluno@example.com
+    curso: SIN

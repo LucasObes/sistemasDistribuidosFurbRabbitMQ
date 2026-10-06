@@ -11,6 +11,12 @@ public sealed record CadastroRequest(string? Usuario, string? Senha, string? Ema
 /// <summary>Corpo de <c>POST /api/autenticacao</c>.</summary>
 public sealed record AutenticacaoRequest(string? Usuario, string? Senha);
 
+/// <summary>
+/// Corpo de <c>PUT /api/usuarios/{matricula}</c>, usado pela carga de dados/usuarios.yml.
+/// Diferente do cadastro do Portal, a matrícula vem de fora e nome e curso podem ser informados.
+/// </summary>
+public sealed record UsuarioCargaRequest(string? Usuario, string? Senha, string? Email, string? Nome, string? Curso);
+
 /// <summary>O que os outros serviços enxergam do usuário. O hash da senha nunca sai daqui.</summary>
 public sealed record UsuarioResposta(
     string Matricula,

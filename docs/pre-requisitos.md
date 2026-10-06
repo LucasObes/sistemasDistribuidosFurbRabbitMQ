@@ -80,7 +80,7 @@ Linux/WSL:
 test -f .env || cp .env.example .env
 ```
 
-Preencha os seis campos obrigatórios com senhas próprias:
+Preencha os sete campos obrigatórios com valores próprios:
 
 | Variável | Uso |
 |---|---|
@@ -90,11 +90,12 @@ Preencha os seis campos obrigatórios com senhas próprias:
 | `RABBITMQ_NOTIFICACAO_PASSWORD` | Usuário RabbitMQ `notificacao` |
 | `RABBITMQ_RESULTADOS_PASSWORD` | Usuário RabbitMQ `portal-resultados` |
 | `REDIS_PASSWORD` | Senha do Redis, usada pelo Serviço Acadêmico e pelo portal |
+| `ADMIN_API_TOKEN` | Token dos endpoints de escrita das APIs C# (cabeçalho `X-Admin-Token`), usado pela carga de `dados/*.yml` |
 
 Todas são necessárias porque a inicialização do broker configura os cinco usuários,
 mesmo quando os consumidores C# e Java não estão em execução. Com um `.env` criado
-antes da chegada do Redis, o `./scripts/subir.ps1` acrescenta o `REDIS_PASSWORD`
-que estiver faltando. Utilize valores em
+antes de alguma dessas chaves existir, o `./scripts/subir.ps1` acrescenta as que
+estiverem faltando. Utilize valores em
 uma única linha; para senhas com caracteres interpretados pelo Compose, como `$`,
 use aspas simples no `.env`, por exemplo `RABBITMQ_PORTAL_PASSWORD='valor$literal'`.
 Veja as [regras de interpolação do Compose](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/).
@@ -103,9 +104,11 @@ O `.env` é ignorado pelo Git.
 | Configuração do portal | Valor inicial e comportamento |
 |---|---|
 | `APP_SEMESTER` | `2026/2`; formato `AAAA/1` ou `AAAA/2` |
-| `APP_DEMO_PASSWORD` | `matricula123`; senha dos alunos de demonstração `2021000123`, `2021000999` e `2022000777`. Gravada pelo Serviço de Usuários só na criação do banco |
-| `APP_DEMO_EMAIL` | Pode ficar vazia; vazia usa `aluno@example.com`, que nunca entrega. Preencha com um endereço real para receber o e-mail do Serviço de Notificação. Também só vale na criação do banco de usuários; alunos cadastrados no portal usam o e-mail informado no cadastro |
 | `APP_COOKIE_KEY` | Pode ficar vazia; o entrypoint gera e persiste uma chave |
+
+Usuário, senha e e-mail dos alunos de demonstração não ficam no `.env`: estão em
+`dados/usuarios.yml` (senha padrão `matricula123`). As versões anteriores usavam
+`APP_DEMO_PASSWORD` e `APP_DEMO_EMAIL`, que podem ser apagadas do seu `.env`.
 
 Alterar o `.env` depois da inicialização exige recriar os containers para atualizar
 seu ambiente, usando `docker compose up -d`. Mudanças de senhas também precisam ser

@@ -17,3 +17,7 @@ backend/UsuarioService/.dockerignore text eol=lf
 notificacao/Dockerfile text eol=lf
 notificacao/.dockerignore text eol=lf
 .env.example text eol=lf
+
+# Script de carga e os dados que ele lê, montados no container Linux
+scripts/carga/** text eol=lf
+dados/** text eol=lf

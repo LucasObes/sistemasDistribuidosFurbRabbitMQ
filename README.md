@@ -39,15 +39,40 @@ Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 ```
 
 O script cria o `.env` com senhas aleatórias na primeira execução, constrói as
-imagens, sobe tudo e espera ficar pronto. A primeira vez leva alguns minutos
-(compila C#, Java e instala as dependências PHP); as seguintes levam segundos.
+imagens, sobe tudo, espera ficar pronto e carrega os dados de demonstração (veja
+abaixo). A primeira vez leva alguns minutos (compila C#, Java e instala as
+dependências PHP); as seguintes levam segundos.
 
 Se preferir fazer à mão, é o equivalente a:
 
 ```powershell
-Copy-Item .env.example .env   # e preencher as seis senhas
+Copy-Item .env.example .env   # e preencher as seis senhas e o ADMIN_API_TOKEN
 docker compose up -d --build
+docker compose --profile carga run --rm carga
 ```
+
+### Dados de demonstração
+
+Os bancos nascem vazios: nenhum aluno, disciplina ou turma é cadastrado pelo código.
+Os dados ficam em dois arquivos YAML, que o `subir` envia para as APIs no final:
+
+| Arquivo | Conteúdo | Vai para |
+|---|---|---|
+| [`dados/usuarios.yml`](dados/usuarios.yml) | Usuário, senha, e-mail e matrícula dos alunos | Serviço de Usuários |
+| [`dados/academico.yml`](dados/academico.yml) | Disciplinas, turmas (horário e vagas) e a situação acadêmica dos alunos (histórico, pendência financeira) | Serviço Acadêmico |
+
+Quem envia é o [`scripts/carga/carregar.py`](scripts/carga/carregar.py), que roda num
+container: lê os dois arquivos e chama os `PUT` das APIs com o token
+`ADMIN_API_TOKEN` do `.env`. A carga é idempotente: o que não existe é criado e o
+que já existe é atualizado, então pode rodar quantas vezes quiser. Mexeu no YAML?
+
+```powershell
+docker compose --profile carga run --rm carga
+```
+
+Os arquivos têm comentários explicando cada campo. Remover algo do YAML não apaga
+do banco; para recomeçar do zero, `./scripts/subir.ps1 -Recriar`. Para subir sem
+carregar, `./scripts/subir.ps1 -SemCarga`.
 
 ### O que abrir
 
@@ -375,6 +400,7 @@ Documentação de cada serviço:
 | `docker compose restart portal-results` | Recarregar o consumidor PHP após editar classes |
 | `docker compose exec rabbitmq rabbitmqctl list_queues -p matricula name messages consumers` | Contagem das filas |
 | `curl http://localhost:5080/api/turmas` | Turmas e vagas vistas pelo Serviço Acadêmico |
+| `docker compose --profile carga run --rm carga` | Recarregar `dados/usuarios.yml` e `dados/academico.yml` depois de editá-los |
 | `docker compose down -v` | Zerar tudo: filas, SQLite do C# e Redis (obrigatório após mudar o `definitions.json` ou uma entidade do C#) |
 
 ## Quando algo dá errado
@@ -383,8 +409,9 @@ Documentação de cada serviço:
 |---|---|
 | `defina no .env` ao subir | Falta uma senha no `.env`. Rode `./scripts/subir.ps1`, que preenche as que estiverem vazias |
 | `403 ACCESS_REFUSED` nos logs | A senha do `.env` não bate com a do broker. `docker compose down -v` e suba de novo |
-| Porta 8080, 5080, 5081, 5672, 6379, 15672 ou 8025 ocupada | Outro projeto está usando. Pare-o ou mude a porta no `docker-compose.yml` |
-| "Usuário ou senha incorretos" com o aluno de demonstração depois de mudar `APP_DEMO_PASSWORD` | A senha só é gravada na criação do banco de usuários. Apague o volume `usuario_data` ou rode `docker compose down -v` |
+| Porta 8080, 5080, 5081, 5672, 6379, 15672 ou 8025 ocupada | Outro projeto está usando. Pare-o ou mude a porta no `docker-compose.yml`. No Windows, confira se não há um RabbitMQ instalado como serviço (`Get-Service RabbitMQ`): ele ocupa 5672 e 15672 |
+| "Usuário ou senha incorretos" com o aluno de demonstração | A senha vem de `dados/usuarios.yml` (padrão `matricula123`). Mudou o arquivo? Rode a carga: `docker compose --profile carga run --rm carga` |
+| Portal sem turmas, ou login de demonstração inexistente | A carga não rodou ou falhou. Rode `docker compose --profile carga run --rm carga` e leia as mensagens: ela aponta o item e o motivo |
 | "O serviço de login está indisponível" | `docker compose logs usuario-service` |
 | O protocolo fica em **Em processamento** | O `matricula-service` está parado ou com erro: `docker compose logs matricula-service` |
 | "Catálogo indisponível" no portal | A API do C# não respondeu e o portal ainda não tinha uma cópia: `docker compose logs matricula-service` |
@@ -392,7 +419,7 @@ Documentação de cada serviço:
 | Mensagens parando na `matricula.dlq` | Payload fora do contrato. Inspecione a fila no painel do RabbitMQ |
 | Resultados rejeitados como `DISCIPLINA_REPETIDA` sem motivo | O banco do C# é persistente e acumula as matrículas. Para recomeçar: `docker compose down -v` (apaga também filas e protocolos do portal) |
 | Erro de coluna ou tabela no log do C# depois de mudar uma entidade | O banco SQLite não tem migrations: `docker compose down -v` para recriá-lo |
-| Turmas com horários antigos (19:00–20:40, sábado) ou fora da grade semanal | O volume `matricula_data` é de antes da grade semanal e os dados de demonstração só são gravados na criação do banco: `docker compose down -v` |
+| Turmas com horários antigos (19:00–20:40, sábado) ou fora da grade semanal | Rode a carga: ela atualiza os horários conforme `dados/academico.yml` |
 
 Código PHP é montado por volume: editar reflete na hora. C# e Java são compilados
 na imagem e exigem `up -d --build`.

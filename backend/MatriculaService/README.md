@@ -42,15 +42,30 @@ Compose, as variáveis de ambiente sobrepõem o `appsettings.json`.
 
 ## API
 
+Consultas, abertas:
+
 | Método e rota | Retorno |
 |---|---|
 | `GET /api/disciplinas` | Todas as disciplinas, com créditos, área e pré-requisitos |
 | `GET /api/disciplinas/{codigo}?semestre=2026/2` | Uma disciplina e as turmas dela no semestre (`404` se não existir) |
 | `GET /api/turmas?semestre=2026/2` | Turmas do semestre, com horário, vagas e vagas disponíveis |
 | `GET /api/turmas/{disciplina}/{turma}?semestre=2026/2` | Uma turma (`404` se não existir) |
+| `GET /api/alunos/{matricula}` | Histórico e pendência financeira do aluno (`404` se não existir) |
 | `GET /health` | `{"status":"ok"}` |
 
-Sem `semestre`, vale `2026/2`. Exemplo de turma:
+Escrita, usada pela [carga de dados](../../scripts/carga/carregar.py). Exige o
+cabeçalho `X-Admin-Token` igual ao `ADMIN_API_TOKEN` do `.env`; sem ele, `401`. Todas
+são idempotentes: criam na primeira vez (`201`) e atualizam nas seguintes (`200`).
+
+| Método e rota | Corpo |
+|---|---|
+| `PUT /api/disciplinas/{codigo}` | `{"nome", "creditos", "area", "preRequisitos": []}` |
+| `PUT /api/turmas/{disciplina}/{turma}` | `{"semestre", "diaSemana", "horaInicio", "horaFim", "vagas", "ocupadas"}`, com horas em `HH:mm` e `diaSemana` em inglês (`Monday`). `ocupadas` só vale na criação |
+| `PUT /api/alunos/{matricula}` | `{"pendenciaFinanceira", "historico": []}`. O aluno precisa existir no Serviço de Usuários, de onde vêm nome e curso |
+
+Erros de regra voltam como `400`/`404`/`503` com `{"mensagem": "..."}`.
+
+Sem `semestre`, as consultas usam `2026/2`. Exemplo de turma:
 
 ```json
 {
@@ -82,9 +97,9 @@ mensagem.
 | **SQLite** (`/app/data/academico.db`, volume `matricula_data`) | Disciplinas, pré-requisitos, turmas e vagas ocupadas, alunos e histórico, matrículas, protocolos processados | Fonte da verdade |
 | **Redis** (banco `0`) | `academico:disciplinas`, `academico:turmas:{semestre}` (JSON) e `academico:vagas:{semestre}` (hash `CCP0031:A` → ocupadas) | Cópia de leitura para a API |
 
-O banco é criado na primeira subida (`EnsureCreated`, sem migrations) e recebe a
-carga de demonstração. Nas subidas seguintes ele já existe e só o cache é
-reconstruído. Mudou uma entidade? Apague o volume com `docker compose down -v`
+O banco é criado vazio na primeira subida (`EnsureCreated`, sem migrations); os dados
+chegam pela carga de `dados/academico.yml`. Nas subidas seguintes ele já existe e só
+o cache é reconstruído. Mudou uma entidade? Apague o volume com `docker compose down -v`
 para o banco ser recriado.
 
 O cache do Redis:
@@ -142,10 +157,19 @@ vários alunos no portal e peça a mesma turma.
 
 ## Dados de demonstração
 
-Carregados em [`Dados/DadosIniciais.cs`](Dados/DadosIniciais.cs) quando o banco é
-criado. Os três alunos têm login no Serviço de Usuários (usuário = matrícula,
-senha `APP_DEMO_PASSWORD`); os cadastrados pelo portal entram aqui na primeira
-solicitação.
+Nada é cadastrado pelo código: o banco nasce vazio. Disciplinas, turmas e a situação
+acadêmica dos alunos ficam em [`dados/academico.yml`](../../dados/academico.yml), e o
+`./scripts/subir.ps1` os envia para a API ao final, pela
+[carga de dados](../../scripts/carga/carregar.py). Os alunos citados ali precisam
+existir no Serviço de Usuários ([`dados/usuarios.yml`](../../dados/usuarios.yml),
+usuário = matrícula, senha `matricula123`); os cadastrados pelo portal entram aqui
+na primeira solicitação.
+
+Editou o YAML? Rode a carga de novo (`docker compose --profile carga run --rm carga`):
+o que já existe é atualizado. As vagas ocupadas de uma turma só são definidas na
+criação dela, para a carga não desfazer as matrículas já feitas.
+
+O conteúdo atual:
 
 | Aluno | Matrícula | Situação |
 |---|---|---|
@@ -172,12 +196,7 @@ sem horário) aparece no portal numa lista à parte, abaixo da grade.
 uma é pedida depois que a outra já foi efetivada, porque a regra compara com toda a
 grade do aluno no semestre.
 
-Os dados de demonstração só são gravados na criação do banco. Se o volume
-`matricula_data` vier de uma versão anterior, com outros horários, recrie-o com
-`docker compose down -v` (ou apague só esse volume).
-
-Cada turma tem a própria capacidade (`Turma.Vagas`); as de demonstração nascem com
-`Turma.VagasPorTurma` = 10, constante em [`Dominio/Entidades.cs`](Dominio/Entidades.cs).
+Cada turma tem a própria capacidade (`vagas` no YAML); as de demonstração têm 10.
 
 ## Mensageria
 
@@ -226,6 +245,7 @@ Variáveis de ambiente, definidas no `docker-compose.yml`:
 | `REDIS_DATABASE` | `0` |
 | `REDIS_CACHE_TTL_SEGUNDOS` | `600` |
 | `USUARIOS_API_URL` | `http://localhost:5081` (`http://usuario-service:8080` no Compose) |
+| `ADMIN_TOKEN` | vazio, o que desliga os `PUT` (no Compose, o `ADMIN_API_TOKEN` do `.env`) |
 | `ConnectionStrings__Academico` | `Data Source=data/academico.db` (`/app/data/academico.db` no Compose) |
 | `TZ` | `America/Sao_Paulo` |
 
@@ -242,11 +262,11 @@ RabbitMQ não passa por controllers: ele chama o `ProcessadorMatricula` direto.
 | Caminho | Responsabilidade |
 |---|---|
 | `Program.cs` | Host web, injeção de dependência, `AddControllers` e serviços em segundo plano |
-| `Controllers/` | `DisciplinasController`, `TurmasController` e `HealthController` |
-| `Models/` | Contratos da API (`TurmaCatalogo`, `DisciplinaCatalogo`, ...) e do Serviço de Usuários |
-| `Servicos/` | `CatalogoAcademico` (catálogo com cache no Redis) e `UsuariosClient` (HTTP do Serviço de Usuários) |
-| `Configuracao/` | Opções e conexões com o broker e o Redis |
-| `Dados/` | `DbContext` do SQLite, criação do banco e carga inicial |
+| `Controllers/` | `DisciplinasController`, `TurmasController`, `AlunosController` e `HealthController` |
+| `Models/` | Contratos da API (`TurmaCatalogo`, `DisciplinaRequest`, `AlunoAcademico`, ...) e do Serviço de Usuários |
+| `Servicos/` | `CatalogoAcademico` (leitura com cache no Redis), `CadastroAcademico` (escrita do catálogo e dos alunos) e `UsuariosClient` (HTTP do Serviço de Usuários) |
+| `Configuracao/` | Opções e conexões com o broker e o Redis; `TokenAdmin`, que protege os `PUT` |
+| `Dados/` | `DbContext` do SQLite e `InicializadorBanco`, que cria o banco vazio |
 | `Dominio/` | Entidades e as regras de matrícula (`ProcessadorMatricula`) |
 | `Mensageria/` | Consumidor, publicador, contratos das mensagens e constantes de topologia |
 

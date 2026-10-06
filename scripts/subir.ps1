@@ -13,6 +13,9 @@
 .PARAMETER SemBuild
     Pula a construção das imagens. Mais rápido quando nada de código mudou.
 
+.PARAMETER SemCarga
+    Não roda a carga de dados/usuarios.yml e dados/academico.yml no final.
+
 .EXAMPLE
     ./scripts/subir.ps1
 .EXAMPLE
@@ -21,7 +24,8 @@
 [CmdletBinding()]
 param(
     [switch]$Recriar,
-    [switch]$SemBuild
+    [switch]$SemBuild,
+    [switch]$SemCarga
 )
 
 $ErrorActionPreference = 'Stop'
@@ -76,7 +80,8 @@ $senhas = @(
     'RABBITMQ_ACADEMICO_PASSWORD',
     'RABBITMQ_NOTIFICACAO_PASSWORD',
     'RABBITMQ_RESULTADOS_PASSWORD',
-    'REDIS_PASSWORD'
+    'REDIS_PASSWORD',
+    'ADMIN_API_TOKEN'
 )
 
 if (-not (Test-Path '.env')) {
@@ -177,17 +182,42 @@ while ($true) {
 Write-Host ''
 docker compose ps --format 'table {{.Service}}\t{{.Status}}'
 
+# --- Carga de dados ---------------------------------------------------------
+
+$cargaFalhou = $false
+
+if ($SemCarga) {
+    Etapa 'Carga de dados'
+    Aviso 'Pulando a carga (-SemCarga)'
+} else {
+    Etapa 'Carregando dados/usuarios.yml e dados/academico.yml'
+
+    if (-not $SemBuild) {
+        docker compose --profile carga build carga
+    }
+
+    docker compose --profile carga run --rm carga
+
+    if ($LASTEXITCODE -ne 0) {
+        $cargaFalhou = $true
+        Aviso 'A carga falhou (veja acima). Os serviços estão no ar; corrija o YAML e rode de novo:'
+        Aviso '  docker compose --profile carga run --rm carga'
+    }
+}
+
 # --- Pronto -----------------------------------------------------------------
 
-$senha_portal = (Select-String -Path '.env' -Pattern '^APP_DEMO_PASSWORD=(.*)$').Matches.Groups[1].Value
-
-if (-not $senha_portal) { $senha_portal = 'matricula123' }
-
 Write-Host ''
-Write-Host 'Pronto.' -ForegroundColor Green
+
+if ($cargaFalhou) {
+    Write-Host 'No ar, mas sem todos os dados de demonstração.' -ForegroundColor Yellow
+} else {
+    Write-Host 'Pronto.' -ForegroundColor Green
+}
+
 Write-Host ''
 Write-Host '  Portal de Matricula   http://localhost:8080' -ForegroundColor White
-Write-Host "    usuario 2021000123 / senha $senha_portal (ou crie uma conta em http://localhost:8080/cadastro)"
+Write-Host '    usuario 2021000123 / senha matricula123 (dados/usuarios.yml), ou crie uma conta em /cadastro'
 Write-Host '  API do catalogo (C#)  http://localhost:5080/api/turmas' -ForegroundColor White
 Write-Host '    especificacao OpenAPI em http://localhost:5080/openapi/v1.json'
 Write-Host '  API de usuarios (C#)  http://localhost:5081/openapi/v1.json' -ForegroundColor White

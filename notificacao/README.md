@@ -41,9 +41,10 @@ O destinatário é o campo `aluno.email` da mensagem. O Portal sempre o envia e 
 Serviço Acadêmico o repassa, então o `EMAIL_DESTINATARIO_PADRAO` só entra em cena
 ao publicar a mensagem à mão.
 
-Para receber o e-mail do aluno de demonstração em um endereço real, use o
-`APP_DEMO_EMAIL` do `.env`: vazio, o portal manda `aluno@example.com`, que nunca
-entrega.
+Para receber o e-mail em um endereço real, cadastre-se pelo portal
+(<http://localhost:8080/cadastro>) com esse e-mail, ou troque o `email` do aluno em
+`dados/usuarios.yml` e rode a carga. Os alunos de demonstração usam
+`aluno@example.com`, que nunca entrega.
 
 Ao iniciar, o serviço testa o login no SMTP. Usuário ou senha errados, ou falha na
 criptografia, impedem o serviço de subir — o container fica reiniciando; veja o log.

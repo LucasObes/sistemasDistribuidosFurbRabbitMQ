@@ -23,6 +23,7 @@ builder.Services.AddScoped<ProcessadorMatricula>();
 builder.Services.AddSingleton<IConnectionMultiplexer>(sp =>
     ConnectionMultiplexer.Connect(sp.GetRequiredService<IOptions<RedisOptions>>().Value.ParaStackExchange()));
 builder.Services.AddSingleton<CatalogoAcademico>();
+builder.Services.AddScoped<CadastroAcademico>();
 
 // Identidade do aluno: buscada no Serviço de Usuários na primeira solicitação dele
 builder.Services.AddHttpClient<UsuariosClient>(http =>
@@ -36,7 +37,7 @@ builder.Services.AddSingleton<RabbitMqConnection>();
 builder.Services.AddSingleton<PublicadorEventos>();
 
 // Os hosted services sobem antes do Kestrel: a API só atende com o banco já criado.
-builder.Services.AddHostedService<DadosIniciais>();
+builder.Services.AddHostedService<InicializadorBanco>();
 builder.Services.AddHostedService<ConsumidorSolicitacoes>();
 
 // API em MVC: Controllers/ recebem o HTTP, Servicos/ têm as regras e Models/ os contratos.

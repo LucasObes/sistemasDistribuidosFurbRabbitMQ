@@ -4,18 +4,21 @@
 #   ./scripts/subir.sh              sobe tudo
 #   ./scripts/subir.sh --recriar    apaga volumes e dados antes de subir
 #   ./scripts/subir.sh --sem-build  pula a construcao das imagens
+#   ./scripts/subir.sh --sem-carga  nao carrega dados/usuarios.yml e dados/academico.yml
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
 RECRIAR=0
 SEM_BUILD=0
+SEM_CARGA=0
 
 for arg in "$@"; do
     case "$arg" in
         --recriar)   RECRIAR=1 ;;
         --sem-build) SEM_BUILD=1 ;;
-        -h|--help)   sed -n '2,6p' "$0"; exit 0 ;;
+        --sem-carga) SEM_CARGA=1 ;;
+        -h|--help)   sed -n '2,7p' "$0"; exit 0 ;;
         *)           echo "Opcao desconhecida: $arg" >&2; exit 1 ;;
     esac
 done
@@ -61,7 +64,7 @@ GERADAS=()
 
 for chave in RABBITMQ_ADMIN_PASSWORD RABBITMQ_PORTAL_PASSWORD \
              RABBITMQ_ACADEMICO_PASSWORD RABBITMQ_NOTIFICACAO_PASSWORD \
-             RABBITMQ_RESULTADOS_PASSWORD REDIS_PASSWORD; do
+             RABBITMQ_RESULTADOS_PASSWORD REDIS_PASSWORD ADMIN_API_TOKEN; do
     if grep -qE "^${chave}=[[:space:]]*$" .env; then
         senha="$(nova_senha)"
         sed -i.bak -E "s|^${chave}=[[:space:]]*$|${chave}=${senha}|" .env
@@ -146,17 +149,39 @@ done
 printf '\n'
 docker compose ps --format 'table {{.Service}}\t{{.Status}}'
 
+# --- Carga de dados ---------------------------------------------------------
+
+CARGA_FALHOU=0
+
+if [ "$SEM_CARGA" -eq 1 ]; then
+    etapa 'Carga de dados'
+    aviso 'Pulando a carga (--sem-carga)'
+else
+    etapa 'Carregando dados/usuarios.yml e dados/academico.yml'
+
+    [ "$SEM_BUILD" -eq 1 ] || docker compose --profile carga build carga
+
+    if ! docker compose --profile carga run --rm carga; then
+        CARGA_FALHOU=1
+        aviso 'A carga falhou (veja acima). Os servicos estao no ar; corrija o YAML e rode de novo:'
+        aviso '  docker compose --profile carga run --rm carga'
+    fi
+fi
+
 # --- Pronto -----------------------------------------------------------------
 
-SENHA_PORTAL="$(grep -E '^APP_DEMO_PASSWORD=' .env | cut -d= -f2- | tr -d '\r')"
-SENHA_PORTAL="${SENHA_PORTAL:-matricula123}"
+if [ "$CARGA_FALHOU" -eq 1 ]; then
+    TITULO='No ar, mas sem todos os dados de demonstracao.'
+else
+    TITULO='Pronto.'
+fi
 
 cat <<FIM
 
-Pronto.
+${TITULO}
 
   Portal de Matricula   http://localhost:8080
-    usuario 2021000123 / senha ${SENHA_PORTAL} (ou crie uma conta em http://localhost:8080/cadastro)
+    usuario 2021000123 / senha matricula123 (dados/usuarios.yml), ou crie uma conta em /cadastro
   API do catalogo (C#)  http://localhost:5080/api/turmas
     especificacao OpenAPI em http://localhost:5080/openapi/v1.json
   API de usuarios (C#)  http://localhost:5081/openapi/v1.json

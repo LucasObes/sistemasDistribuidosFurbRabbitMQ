@@ -36,7 +36,7 @@ Exemplo de solicitação:
 }
 ```
 
-`aluno.email` fornece o contato para a notificação pelo Java. O endereço do aluno de demonstração vem de `APP_DEMO_EMAIL` no `.env`; vazio, o portal envia `aluno@example.com`, que nunca entrega. Para integração real, use o contato institucional.
+`aluno.email` fornece o contato para a notificação pelo Java. É o e-mail do aluno no Serviço de Usuários: o informado no cadastro do portal ou, para os alunos de demonstração, o de `dados/usuarios.yml` (`aluno@example.com`, que nunca entrega). Para integração real, use o contato institucional.
 
 O C# deve publicar o resultado com o mesmo protocolo, semestre e matrícula:
 

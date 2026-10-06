@@ -32,7 +32,7 @@ docker compose up -d --build frontend portal-results
 ```
 
 Acesse <http://localhost:8080/entrar> e entre com o usuário `2021000123` e a
-senha de `APP_DEMO_PASSWORD` (padrão `matricula123`), ou crie uma conta em
+senha de `dados/usuarios.yml` (padrão `matricula123`), ou crie uma conta em
 <http://localhost:8080/cadastro>. O cadastro pede usuário, e-mail e senha, devolve
 um número de matrícula e já entra no portal.
 

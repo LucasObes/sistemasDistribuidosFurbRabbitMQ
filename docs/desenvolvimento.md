@@ -14,6 +14,8 @@ própria: [Serviço Acadêmico C#](../backend/MatriculaService/README.md) e
 | `notificacao/` | Serviço de Notificação (Java) |
 | `rabbitmq/` | Topologia, políticas e inicialização do broker |
 | `scripts/` | `subir` e `testar`, nas versões PowerShell e shell |
+| `scripts/carga/` | Script Python (em contêiner) que lê `dados/*.yml` e popula os bancos pelas APIs |
+| `dados/` | Usuários, disciplinas, turmas e alunos de demonstração (`usuarios.yml`, `academico.yml`) |
 | `docs/` | Esta documentação |
 
 ## Estrutura do portal

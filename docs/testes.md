@@ -35,7 +35,7 @@ depende das matrículas feitas antes.
 
 1. Abra [a tela de entrada](http://localhost:8080/entrar).
 2. Confira o erro de senha incorreta e depois entre com o usuário `2021000123`
-   e a senha configurada em `APP_DEMO_PASSWORD` (padrão `matricula123`).
+   e a senha de `dados/usuarios.yml` (padrão `matricula123`).
 3. Confira que a grade semanal (segunda a sexta, 18:00 às 22:00) mostra as turmas,
    os horários e as vagas da [API](http://localhost:5080/api/turmas). Teste busca,
    filtros e resumo de créditos.

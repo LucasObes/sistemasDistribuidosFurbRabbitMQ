@@ -160,6 +160,8 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?defina no .env}
       # Identidade do aluno, consultada na primeira solicitação de um aluno novo
       USUARIOS_API_URL: http://usuario-service:8080
+      # Libera os PUT do catálogo e dos alunos, usados pela carga de dados/academico.yml
+      ADMIN_TOKEN: ${ADMIN_API_TOKEN:?defina no .env}
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PORT: 5672
       RABBITMQ_VHOST: matricula
@@ -188,12 +190,34 @@ services:
 
     environment:
       ConnectionStrings__Usuarios: Data Source=/app/data/usuarios.db
-      # Senha e e-mail dos alunos de demonstração, gravados só na criação do banco
-      DEMO_PASSWORD: ${APP_DEMO_PASSWORD:-matricula123}
-      DEMO_EMAIL: ${APP_DEMO_EMAIL:-}
+      # Libera o PUT /api/usuarios/{matricula}, usado pela carga de dados/usuarios.yml
+      ADMIN_TOKEN: ${ADMIN_API_TOKEN:?defina no .env}
       TZ: America/Sao_Paulo
 
     restart: unless-stopped
+
+  # Carga de dados/usuarios.yml e dados/academico.yml nas APIs dos serviços C#.
+  # Roda sob demanda (o ./scripts/subir.ps1 faz isso no final):
+  #   docker compose --profile carga run --rm carga
+  carga:
+    build: ./scripts/carga
+    image: matricula-carga:local
+    profiles: [carga]
+
+    environment:
+      ADMIN_API_TOKEN: ${ADMIN_API_TOKEN:?defina no .env}
+      USUARIOS_API_URL: http://usuario-service:8080
+      ACADEMICO_API_URL: http://matricula-service:8080
+      DADOS_DIR: /dados
+
+    volumes:
+      - ./dados:/dados:ro
+
+    depends_on:
+      usuario-service:
+        condition: service_started
+      matricula-service:
+        condition: service_started
 
   # Cache do catálogo do Serviço Acadêmico (banco 0) e solicitações do portal (banco 1).
   # Com AOF, as solicitações do portal sobrevivem a uma reinicialização.
