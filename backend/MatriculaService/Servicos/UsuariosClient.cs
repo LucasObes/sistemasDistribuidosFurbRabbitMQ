@@ -1,9 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
+using MatriculaService.Models;
 
-namespace MatriculaService.Usuarios;
-
-public sealed record UsuarioCadastrado(string Matricula, string Usuario, string Nome, string Email, string Curso);
+namespace MatriculaService.Servicos;
 
 /// <summary>
 /// Consulta ao Serviço de Usuários, dono da identidade do aluno. Usada quando chega uma

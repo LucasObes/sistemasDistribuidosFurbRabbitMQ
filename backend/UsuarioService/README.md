@@ -103,9 +103,18 @@ No Compose a API escuta na porta `8080` do container, publicada em
 
 ## Estrutura
 
+A API segue o padrão MVC do ASP.NET Core para Web APIs: os **controllers** recebem a
+requisição e devolvem o HTTP, o **serviço** tem as regras e os **models** são os
+contratos em JSON (numa API, a "view" é a própria resposta JSON).
+
 | Caminho | Responsabilidade |
 |---|---|
-| `Program.cs` | Host web, injeção de dependência e endpoints |
-| `Api/` | Endpoints de cadastro, autenticação e consulta |
+| `Program.cs` | Host web, injeção de dependência e `AddControllers` |
+| `Controllers/` | `UsuariosController` (cadastro e consulta), `AutenticacaoController` (login) e `HealthController` |
+| `Models/` | Contratos da API: `CadastroRequest`, `AutenticacaoRequest`, `UsuarioResposta` e `Erro` |
+| `Servicos/` | `UsuariosServico`: validação, hash da senha, geração da matrícula e autenticação |
 | `Dados/` | `DbContext` do SQLite, criação do banco e alunos de demonstração |
 | `Dominio/` | Entidade `Usuario` |
+
+Respostas de erro sem mensagem própria (`401`, `404`) saem no formato padrão
+`ProblemDetails` do ASP.NET Core; os clientes decidem pelo código HTTP.

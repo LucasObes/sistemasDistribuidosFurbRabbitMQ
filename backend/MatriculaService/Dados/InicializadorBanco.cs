@@ -1,5 +1,5 @@
-using MatriculaService.Catalogo;
 using MatriculaService.Dominio;
+using MatriculaService.Servicos;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 

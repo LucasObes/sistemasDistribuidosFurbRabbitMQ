@@ -9,7 +9,7 @@ Dono do catálogo acadêmico e das regras de matrícula. Faz três papéis:
   grava a matrícula;
 - **produtor** do resultado em `matricula.efetivada` ou `matricula.rejeitada`.
 
-É uma aplicação ASP.NET Core (minimal API) com o consumidor RabbitMQ rodando como
+É uma aplicação ASP.NET Core em MVC (controllers) com o consumidor RabbitMQ rodando como
 `BackgroundService` no mesmo processo.
 
 Veja o [README do projeto](../../README.md) para a visão geral e os contratos das
@@ -234,16 +234,21 @@ No Compose a API escuta na porta `8080` do container, publicada em
 
 ## Estrutura
 
+A API segue o padrão MVC do ASP.NET Core para Web APIs: os **controllers** recebem a
+requisição e devolvem o HTTP, os **serviços** têm as regras e os **models** são os
+contratos em JSON (numa API, a "view" é a própria resposta JSON). O consumidor
+RabbitMQ não passa por controllers: ele chama o `ProcessadorMatricula` direto.
+
 | Caminho | Responsabilidade |
 |---|---|
-| `Program.cs` | Host web, injeção de dependência, endpoints e serviços em segundo plano |
-| `Api/` | Endpoints HTTP do catálogo |
-| `Catalogo/` | Leitura do catálogo com cache no Redis e os DTOs da API |
+| `Program.cs` | Host web, injeção de dependência, `AddControllers` e serviços em segundo plano |
+| `Controllers/` | `DisciplinasController`, `TurmasController` e `HealthController` |
+| `Models/` | Contratos da API (`TurmaCatalogo`, `DisciplinaCatalogo`, ...) e do Serviço de Usuários |
+| `Servicos/` | `CatalogoAcademico` (catálogo com cache no Redis) e `UsuariosClient` (HTTP do Serviço de Usuários) |
 | `Configuracao/` | Opções e conexões com o broker e o Redis |
 | `Dados/` | `DbContext` do SQLite, criação do banco e carga inicial |
-| `Dominio/` | Entidades e as regras de matrícula |
-| `Mensageria/` | Consumidor, publicador, contratos e constantes de topologia |
-| `Usuarios/` | Cliente HTTP do Serviço de Usuários |
+| `Dominio/` | Entidades e as regras de matrícula (`ProcessadorMatricula`) |
+| `Mensageria/` | Consumidor, publicador, contratos das mensagens e constantes de topologia |
 
 ## Verificar
 

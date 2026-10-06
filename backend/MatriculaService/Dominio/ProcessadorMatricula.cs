@@ -1,8 +1,7 @@
-﻿using System.Text.Json;
-using MatriculaService.Catalogo;
+using System.Text.Json;
 using MatriculaService.Dados;
 using MatriculaService.Mensageria;
-using MatriculaService.Usuarios;
+using MatriculaService.Servicos;
 using Microsoft.EntityFrameworkCore;
 
 namespace MatriculaService.Dominio;

@@ -1,11 +1,9 @@
 using System.Text.Json.Serialization;
-using MatriculaService.Api;
-using MatriculaService.Catalogo;
 using MatriculaService.Configuracao;
 using MatriculaService.Dados;
 using MatriculaService.Dominio;
 using MatriculaService.Mensageria;
-using MatriculaService.Usuarios;
+using MatriculaService.Servicos;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using StackExchange.Redis;
@@ -41,14 +39,15 @@ builder.Services.AddSingleton<PublicadorEventos>();
 builder.Services.AddHostedService<DadosIniciais>();
 builder.Services.AddHostedService<ConsumidorSolicitacoes>();
 
-builder.Services.ConfigureHttpJsonOptions(opt =>
-    opt.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+// API em MVC: Controllers/ recebem o HTTP, Servicos/ têm as regras e Models/ os contratos.
+// Dias da semana saem como texto ("Monday"), que é o que o Portal espera.
+builder.Services.AddControllers()
+    .AddJsonOptions(opt => opt.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
 
 app.MapOpenApi();
-app.MapGet("/health", () => TypedResults.Ok(new { status = "ok" })).ExcludeFromDescription();
-app.MapCatalogoEndpoints();
+app.MapControllers();
 
 await app.RunAsync();

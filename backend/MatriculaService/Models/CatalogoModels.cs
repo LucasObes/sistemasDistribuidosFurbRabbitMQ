@@ -1,4 +1,6 @@
-namespace MatriculaService.Catalogo;
+namespace MatriculaService.Models;
+
+// Contratos da API do catálogo: o que o Portal recebe em GET /api/disciplinas e /api/turmas.
 
 /// <summary>Disciplina como o Portal a enxerga.</summary>
 public sealed record DisciplinaCatalogo(

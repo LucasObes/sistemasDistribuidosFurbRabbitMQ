@@ -4,11 +4,12 @@ using System.Text.Json.Serialization;
 using MatriculaService.Configuracao;
 using MatriculaService.Dados;
 using MatriculaService.Dominio;
+using MatriculaService.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using StackExchange.Redis;
 
-namespace MatriculaService.Catalogo;
+namespace MatriculaService.Servicos;
 
 /// <summary>
 /// Catálogo acadêmico servido ao Portal pela API. O SQLite é a fonte da verdade; o Redis
