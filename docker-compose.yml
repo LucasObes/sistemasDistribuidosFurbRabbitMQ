@@ -46,6 +46,10 @@ services:
     restart: unless-stopped
 
   portal-results:
+    # Mesma imagem do frontend. O build é obrigatório aqui também: sem ele, numa máquina
+    # que ainda não tem a imagem, o Compose tenta baixá-la do Docker Hub e falha com
+    # "pull access denied for matricula-portal-php".
+    build: ./frontend
     image: matricula-portal-php:local
     command: ["php", "yii", "results/listen"]
     environment:
@@ -68,6 +72,7 @@ services:
     restart: unless-stopped
 
   academic-simulator:
+    build: ./frontend
     image: matricula-portal-php:local
     profiles: [test]
     command: ["php", "tests/broker.php"]
