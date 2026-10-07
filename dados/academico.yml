@@ -1,0 +1,101 @@
+# Catálogo e situação acadêmica carregados no Serviço Acadêmico pelo script de carga
+# (scripts/carga). O ./scripts/subir.ps1 roda a carga ao final; para rodar à mão:
+#   docker compose --profile carga run --rm carga
+#
+# A carga é idempotente: cada item é criado na primeira vez e atualizado nas seguintes.
+# Remover algo daqui NÃO o apaga do banco; para recomeçar do zero, docker compose down -v.
+
+# Semestre das turmas abaixo (cada turma pode trocar com o campo "semestre")
+semestre: "2026/2"
+
+# Disciplinas e as turmas oferecidas no semestre.
+#
+# Disciplina:
+#   codigo         letras e números, como CCP0031
+#   nome, area     obrigatórios; a área aparece no filtro do portal
+#   creditos       de 1 a 30
+#   preRequisitos  códigos que o aluno precisa ter no histórico
+#
+# Turma:
+#   turma          letra ou código curto: A, B, ...
+#   dia            segunda, terça, quarta, quinta, sexta, sábado ou domingo
+#   inicio, fim    "HH:mm", entre aspas. O portal desenha a grade de segunda a sexta,
+#                  das 18:00 às 22:00; turma fora disso aparece numa lista à parte.
+#                  Sem dia, início e fim, a turma não tem horário e nunca gera choque.
+#   vagas          capacidade, de 1 a 1000
+#   ocupadas       vagas já ocupadas por outros alunos. Só vale na criação da turma:
+#                  depois, quem ocupa vagas são as matrículas.
+disciplinas:
+  - codigo: CCP0021
+    nome: Redes de Computadores
+    creditos: 4
+    area: Computação
+    turmas:
+      # Mesmo horário de MAT0030 A, de propósito: demonstra o CHOQUE_HORARIO
+      - { turma: A, dia: quarta, inicio: "19:00", fim: "21:00", vagas: 10, ocupadas: 0 }
+
+  - codigo: MAT0030
+    nome: Cálculo A
+    creditos: 4
+    area: Matemática
+    turmas:
+      - { turma: A, dia: quarta, inicio: "19:00", fim: "21:00", vagas: 10, ocupadas: 0 }
+
+  - codigo: CCP0031
+    nome: Sistemas Distribuídos
+    creditos: 4
+    area: Computação
+    preRequisitos: [CCP0021]
+    turmas:
+      - { turma: A, dia: segunda, inicio: "18:00", fim: "20:00", vagas: 10, ocupadas: 8 }
+      # Lotada: pedir CCP0031 B demonstra o SEM_VAGA
+      - { turma: B, dia: terça, inicio: "18:00", fim: "20:00", vagas: 10, ocupadas: 10 }
+
+  - codigo: MAT0045
+    nome: Cálculo B
+    creditos: 4
+    area: Matemática
+    preRequisitos: [MAT0030]
+    turmas:
+      - { turma: A, dia: segunda, inicio: "20:00", fim: "22:00", vagas: 10, ocupadas: 5 }
+      - { turma: B, dia: terça, inicio: "20:00", fim: "22:00", vagas: 10, ocupadas: 10 }
+
+  - codigo: CCP0040
+    nome: Compiladores
+    creditos: 4
+    area: Computação
+    preRequisitos: [CCP0031]
+    turmas:
+      # Mesmo horário de CCP0031 A
+      - { turma: A, dia: segunda, inicio: "18:00", fim: "20:00", vagas: 10, ocupadas: 0 }
+
+  - codigo: CCP0028
+    nome: Banco de Dados II
+    creditos: 4
+    area: Computação
+    turmas:
+      - { turma: A, dia: quinta, inicio: "19:00", fim: "22:00", vagas: 10, ocupadas: 3 }
+
+  - codigo: HUM0012
+    nome: Ética e Cidadania
+    creditos: 2
+    area: Formação geral
+    turmas:
+      - { turma: A, dia: sexta, inicio: "18:00", fim: "20:00", vagas: 10, ocupadas: 0 }
+
+# Situação acadêmica dos alunos de usuarios.yml. Nome e curso vêm do Serviço de
+# Usuários: a matrícula precisa existir lá antes (a carga faz os usuários primeiro).
+#   historico            disciplinas já concluídas, usadas na regra de pré-requisito
+#   pendenciaFinanceira  true recusa todas as solicitações do aluno
+#
+# Quem não aparece aqui (inclusive quem se cadastra pelo portal) nasce sem histórico e
+# sem pendência na primeira solicitação.
+alunos:
+  - matricula: "2021000123"
+    historico: [CCP0021, MAT0030]
+
+  - matricula: "2021000999"
+    pendenciaFinanceira: true
+
+  - matricula: "2022000777"
+    historico: []

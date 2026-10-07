@@ -1,17 +1,97 @@
+name: matricula-academica
+
 services:
   frontend:
-    build:
-      context: ./frontend
-      dockerfile: Dockerfile
-
-    container_name: projeto-frontend
-
+    build: ./frontend
+    image: matricula-portal-php:local
+    environment:
+      APP_SEMESTER: ${APP_SEMESTER:-2026/2}
+      APP_COOKIE_KEY: ${APP_COOKIE_KEY:-}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_VHOST: matricula
+      RABBITMQ_USER: portal
+      RABBITMQ_PASSWORD: ${RABBITMQ_PORTAL_PASSWORD:?defina no .env}
+      # Catálogo de disciplinas, turmas e vagas: vem da API do Serviço Acadêmico
+      ACADEMICO_API_URL: http://matricula-service:8080
+      # Login e cadastro de alunos: API do Serviço de Usuários
+      USUARIOS_API_URL: http://usuario-service:8080
+      # Solicitações e resultados do portal (banco 1; o 0 é o cache do catálogo do C#)
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_DATABASE: 1
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?defina no .env}
     ports:
-      - "8080:80"
-
+      - "127.0.0.1:8080:80"
     volumes:
       - ./frontend:/var/www/html
       - frontend_vendor:/var/www/html/vendor
+      - frontend_runtime:/var/www/html/runtime
+      - composer_cache:/root/.composer/cache
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      matricula-service:
+        condition: service_started
+      usuario-service:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@file_get_contents('http://127.0.0.1/health') === false ? 1 : 0);"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
+    restart: unless-stopped
+
+  portal-results:
+    # Mesma imagem do frontend. O build é obrigatório aqui também: sem ele, numa máquina
+    # que ainda não tem a imagem, o Compose tenta baixá-la do Docker Hub e falha com
+    # "pull access denied for matricula-portal-php".
+    build: ./frontend
+    image: matricula-portal-php:local
+    command: ["php", "yii", "results/listen"]
+    environment:
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_VHOST: matricula
+      RABBITMQ_USER: portal-resultados
+      RABBITMQ_PASSWORD: ${RABBITMQ_RESULTADOS_PASSWORD:?defina no .env}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_DATABASE: 1
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?defina no .env}
+    volumes:
+      - ./frontend:/var/www/html
+      - frontend_vendor:/var/www/html/vendor
+      - frontend_runtime:/var/www/html/runtime
+    depends_on:
+      frontend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  academic-simulator:
+    build: ./frontend
+    image: matricula-portal-php:local
+    profiles: [test]
+    command: ["php", "tests/broker.php"]
+    environment:
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_VHOST: matricula
+      RABBITMQ_ACADEMICO_PASSWORD: ${RABBITMQ_ACADEMICO_PASSWORD:?defina no .env}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_DATABASE: 1
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?defina no .env}
+    volumes:
+      - ./frontend:/var/www/html
+      - frontend_vendor:/var/www/html/vendor
+      - frontend_runtime:/var/www/html/runtime
+    depends_on:
+      frontend:
+        condition: service_healthy
 
   rabbitmq:
     image: rabbitmq:4.3-management
@@ -29,10 +109,11 @@ services:
       RABBITMQ_PORTAL_PASSWORD: ${RABBITMQ_PORTAL_PASSWORD:?defina no .env}
       RABBITMQ_ACADEMICO_PASSWORD: ${RABBITMQ_ACADEMICO_PASSWORD:?defina no .env}
       RABBITMQ_NOTIFICACAO_PASSWORD: ${RABBITMQ_NOTIFICACAO_PASSWORD:?defina no .env}
+      RABBITMQ_RESULTADOS_PASSWORD: ${RABBITMQ_RESULTADOS_PASSWORD:?defina no .env}
 
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
 
     volumes:
       - ./rabbitmq/entrypoint.sh:/usr/local/bin/entrypoint-matricula.sh:ro
@@ -46,7 +127,185 @@ services:
       timeout: 10s
       retries: 10
       start_period: 20s
+    restart: unless-stopped
+
+  matricula-service:
+    build:
+      context: ./backend/MatriculaService
+      dockerfile: Dockerfile
+
+    container_name: projeto-matricula-service
+
+    # o serviço reconecta sozinho, mas esperar o broker evita ruído no log da subida
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+    # API do catálogo (disciplinas, turmas e vagas) consumida pelo portal
+    ports:
+      - "127.0.0.1:5080:8080"
+
+    volumes:
+      - matricula_data:/app/data
+
+    environment:
+      # Banco SQLite: catálogo, alunos, matrículas e protocolos processados
+      ConnectionStrings__Academico: Data Source=/app/data/academico.db
+      # Cache de leitura do catálogo e das vagas (banco 0)
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_DATABASE: 0
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?defina no .env}
+      # Identidade do aluno, consultada na primeira solicitação de um aluno novo
+      USUARIOS_API_URL: http://usuario-service:8080
+      # Libera os PUT do catálogo e dos alunos, usados pela carga de dados/academico.yml
+      ADMIN_TOKEN: ${ADMIN_API_TOKEN:?defina no .env}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_VHOST: matricula
+      RABBITMQ_USER: academico
+      RABBITMQ_PASSWORD: ${RABBITMQ_ACADEMICO_PASSWORD:?defina no .env}
+      RABBITMQ_PREFETCH: 10
+      # sem isto o container roda em UTC e o efetivadoEm sai com offset +00:00
+      TZ: America/Sao_Paulo
+
+    restart: unless-stopped
+
+  # Serviço de Usuários: cadastro, login e dados dos alunos (identidade).
+  # Só HTTP, sem RabbitMQ; o portal e o Serviço Acadêmico o consultam.
+  usuario-service:
+    build:
+      context: ./backend/UsuarioService
+      dockerfile: Dockerfile
+
+    container_name: projeto-usuario-service
+
+    ports:
+      - "127.0.0.1:5081:8080"
+
+    volumes:
+      - usuario_data:/app/data
+
+    environment:
+      ConnectionStrings__Usuarios: Data Source=/app/data/usuarios.db
+      # Libera o PUT /api/usuarios/{matricula}, usado pela carga de dados/usuarios.yml
+      ADMIN_TOKEN: ${ADMIN_API_TOKEN:?defina no .env}
+      TZ: America/Sao_Paulo
+
+    restart: unless-stopped
+
+  # Carga de dados/usuarios.yml e dados/academico.yml nas APIs dos serviços C#.
+  # Roda sob demanda (o ./scripts/subir.ps1 faz isso no final):
+  #   docker compose --profile carga run --rm carga
+  carga:
+    build: ./scripts/carga
+    image: matricula-carga:local
+    profiles: [carga]
+
+    environment:
+      ADMIN_API_TOKEN: ${ADMIN_API_TOKEN:?defina no .env}
+      USUARIOS_API_URL: http://usuario-service:8080
+      ACADEMICO_API_URL: http://matricula-service:8080
+      DADOS_DIR: /dados
+
+    volumes:
+      - ./dados:/dados:ro
+
+    depends_on:
+      usuario-service:
+        condition: service_started
+      matricula-service:
+        condition: service_started
+
+  # Cache do catálogo do Serviço Acadêmico (banco 0) e solicitações do portal (banco 1).
+  # Com AOF, as solicitações do portal sobrevivem a uma reinicialização.
+  redis:
+    image: redis:7.4-alpine
+
+    container_name: projeto-redis
+
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?defina no .env}
+
+    ports:
+      - "127.0.0.1:6379:6379"
+
+    volumes:
+      - redis_data:/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli --no-auth-warning -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+    restart: unless-stopped
+
+  # Servidor SMTP de mentira: captura os e-mails em vez de entregá-los, e mostra
+  # tudo numa caixa de entrada web. Serve para demonstrar o envio sem precisar de
+  # uma conta de e-mail de verdade.
+  mailpit:
+    image: axllent/mailpit:v1.28
+
+    container_name: projeto-mailpit
+
+    ports:
+      - "127.0.0.1:8025:8025"
+
+    environment:
+      TZ: America/Sao_Paulo
+
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+    restart: unless-stopped
+
+  notificacao:
+    build:
+      context: ./notificacao
+
+    container_name: projeto-notificacao
+
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+
+    environment:
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_VHOST: matricula
+      RABBITMQ_USER: notificacao
+      RABBITMQ_PASSWORD: ${RABBITMQ_NOTIFICACAO_PASSWORD:?defina no .env}
+      SIMULAR_FALHA_EMAIL: ${SIMULAR_FALHA_EMAIL:-false}
+      # Por padrão aponta para o Mailpit, que não pede usuário nem criptografia.
+      # Para um SMTP de verdade, defina as quatro variáveis no .env.
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORTA: ${SMTP_PORTA:-1025}
+      SMTP_SEGURANCA: ${SMTP_SEGURANCA:-nenhuma}
+      SMTP_USUARIO: ${SMTP_USUARIO:-}
+      SMTP_SENHA: ${SMTP_SENHA:-}
+      SMTP_REMETENTE: ${SMTP_REMETENTE:-matricula@furb.br}
+      EMAIL_DESTINATARIO_PADRAO: ${EMAIL_DESTINATARIO_PADRAO:-}
+      TZ: America/Sao_Paulo
+
+    restart: unless-stopped
 
 volumes:
   frontend_vendor:
+  frontend_runtime:
+  composer_cache:
   rabbitmq_data:
+  redis_data:
+  matricula_data:
+  usuario_data:

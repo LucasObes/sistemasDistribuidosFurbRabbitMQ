@@ -6,6 +6,11 @@
   ],
   "users": [
     {
+      "name": "portal-resultados",
+      "password": "${RABBITMQ_RESULTADOS_PASSWORD}",
+      "tags": []
+    },
+    {
       "name": "admin",
       "password": "${RABBITMQ_ADMIN_PASSWORD}",
       "tags": [
@@ -29,6 +34,13 @@
     }
   ],
   "permissions": [
+    {
+      "user": "portal-resultados",
+      "vhost": "matricula",
+      "configure": "^$",
+      "write": "^$",
+      "read": "^matricula\\.portal\\.resultados$"
+    },
     {
       "user": "admin",
       "vhost": "matricula",
@@ -80,6 +92,13 @@
   ],
   "queues": [
     {
+      "name": "matricula.portal.resultados",
+      "vhost": "matricula",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": { "x-queue-type": "quorum" }
+    },
+    {
       "name": "matricula.solicitacoes",
       "vhost": "matricula",
       "durable": true,
@@ -108,6 +127,22 @@
     }
   ],
   "bindings": [
+    {
+      "source": "matricula.eventos",
+      "vhost": "matricula",
+      "destination": "matricula.portal.resultados",
+      "destination_type": "queue",
+      "routing_key": "matricula.efetivada",
+      "arguments": {}
+    },
+    {
+      "source": "matricula.eventos",
+      "vhost": "matricula",
+      "destination": "matricula.portal.resultados",
+      "destination_type": "queue",
+      "routing_key": "matricula.rejeitada",
+      "arguments": {}
+    },
     {
       "source": "matricula.eventos",
       "vhost": "matricula",
@@ -145,7 +180,7 @@
     {
       "vhost": "matricula",
       "name": "tentativas-matricula",
-      "pattern": "^matricula\\.(solicitacoes|notificacoes)$",
+      "pattern": "^matricula\\.(solicitacoes|notificacoes|portal\\.resultados)$",
       "apply-to": "quorum_queues",
       "priority": 0,
       "definition": {

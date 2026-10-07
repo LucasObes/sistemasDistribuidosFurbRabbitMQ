@@ -1,0 +1,32 @@
+<?xml version="1.0"?>
+<ruleset name="Portal de Matrícula">
+    <description>Padrão PSR-12 para o código PHP do portal, incluindo views e testes.</description>
+    <arg name="extensions" value="php"/>
+    <arg name="colors"/>
+    <file>commands</file>
+    <file>bootstrap</file>
+    <file>coding-standard</file>
+    <file>config</file>
+    <file>controllers</file>
+    <file>models</file>
+    <file>services</file>
+    <file>tests</file>
+    <file>views</file>
+    <file>web/index.php</file>
+    <file>yii</file>
+    <rule ref="PSR12"/>
+    <rule ref="Generic.WhiteSpace.ScopeIndent">
+        <properties>
+            <property name="exact" value="true"/>
+            <property name="ignoreIndentationTokens" type="array">
+                <element value="T_INLINE_THEN"/>
+                <element value="T_INLINE_ELSE"/>
+                <element value="T_STRING_CONCAT"/>
+            </property>
+        </properties>
+        <exclude-pattern>*/views/*</exclude-pattern>
+    </rule>
+    <rule ref="./coding-standard/Portal/Sniffs/WhiteSpace/BlockSpacingSniff.php">
+        <exclude-pattern>*/views/*</exclude-pattern>
+    </rule>
+</ruleset>
